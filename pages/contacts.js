@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Head from 'next/head'
 import { useRouter } from 'next/router'
 import { useTranslation } from 'next-i18next/pages'
 import { serverSideTranslations } from 'next-i18next/pages/serverSideTranslations'
 import { supabase } from '../lib/supabase'
 import { useRequireAuth } from '../lib/useRequireAuth'
+import { buildTagHistory, committedTokens, replaceLastToken } from '../lib/tagHistory'
+import TagSuggestions from '../components/TagSuggestions'
 
 function ConnectionBadge({ contact }) {
   const { t } = useTranslation('common')
@@ -94,6 +96,7 @@ export default function Contacts() {
 
   const isSearchActive = query.trim() !== ''
   const displayContacts = searchResults !== null ? searchResults : contacts
+  const tagHistory = useMemo(() => buildTagHistory(contacts), [contacts])
 
   function toggleSelect(id) {
     setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
@@ -281,7 +284,18 @@ export default function Contacts() {
           )
         })()}
         {selectMode && selectedIds.length > 0 && (
-          <div className="bulk-bar">
+          <div className={`bulk-bar ${showBulkTagInput ? 'with-sugg' : ''}`}>
+            {showBulkTagInput && (
+              <div className="bulk-sugg">
+                <TagSuggestions
+                  history={tagHistory}
+                  query={bulkTagValue}
+                  exclude={committedTokens(bulkTagValue)}
+                  onPick={label => setBulkTagValue(v => replaceLastToken(v, label))}
+                  lang={i18n.language}
+                />
+              </div>
+            )}
             {showBulkTagInput ? (
               <>
                 <input
@@ -638,6 +652,8 @@ export default function Contacts() {
           border-top: 1px solid rgba(255,255,255,0.08);
           z-index: 49;
         }
+        .bulk-bar.with-sugg { flex-wrap: wrap; }
+        .bulk-sugg { flex-basis: 100%; min-width: 0; }
         .bulk-count { flex-shrink: 0; font-size: 13px; color: #f0ede8; }
         .text-input {
           flex: 1;

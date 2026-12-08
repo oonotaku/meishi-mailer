@@ -6,6 +6,8 @@ import { serverSideTranslations } from 'next-i18next/pages/serverSideTranslation
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/useAuth'
 import { SNS_CONFIG, PRESET_CATEGORIES } from '../lib/snsConfig'
+import { committedTokens, replaceLastToken } from '../lib/tagHistory'
+import TagSuggestions from '../components/TagSuggestions'
 
 const STEPS = { UPLOAD: 0, ANALYZING: 1, CONFIRM: 2, CONTEXT: 3, SENDING: 4, DONE: 5, ERROR: 6, DUPLICATE_EMAIL: 7, DUPLICATE_NAME: 8, USER_QR_SCAN: 'USER_QR_SCAN', USER_QR_CONFIRM: 'USER_QR_CONFIRM' }
 
@@ -49,6 +51,7 @@ export default function Home() {
   const [sessionTags, setSessionTags] = useState([])
   const [tagEditorOpen, setTagEditorOpen] = useState(false)
   const [tagEditorValue, setTagEditorValue] = useState('')
+  const [tagHistory, setTagHistory] = useState(null) // null = 未取得
   const [emailDuplicates, setEmailDuplicates] = useState([])
   const [nameDuplicates, setNameDuplicates] = useState([])
   const [cards, setCards] = useState([])
@@ -89,6 +92,11 @@ export default function Home() {
       if (saved) setSessionTags(JSON.parse(saved))
     } catch {}
   }, [])
+
+  // CONTEXT画面のイベント名候補用に履歴を取得
+  useEffect(() => {
+    if (step === STEPS.CONTEXT) loadTagHistory()
+  }, [step])
 
   useEffect(() => {
     if (pendingSaves <= 0) return
@@ -524,6 +532,7 @@ export default function Home() {
         }),
       })
       if (!r.ok) throw new Error((await r.json()).error || 'save failed')
+      bumpTagHistory([eventName])
       return duplicateContactId
     }
 
@@ -539,6 +548,7 @@ export default function Home() {
         body: JSON.stringify({ encounter_id: saved.encounter_id, photo_urls: encounter_photo_urls }),
       })
     }
+    bumpTagHistory([...sessionTags, eventName])
     return saved.id
   }
 
@@ -622,9 +632,40 @@ export default function Home() {
     setIsListening(true)
   }
 
+  async function loadTagHistory() {
+    if (tagHistory !== null) return
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) return
+      const r = await fetch('/api/contacts/tag-history', {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      })
+      const json = await r.json()
+      if (r.ok) setTagHistory(json.data || [])
+    } catch (e) { console.error('[tagHistory]', e) }
+  }
+
+  // 保存成功時に履歴をローカル更新（使ったラベルを先頭へ）
+  function bumpTagHistory(labels) {
+    const now = new Date().toISOString()
+    const used = [...new Set(labels.map(l => (l || '').trim()).filter(Boolean))]
+    if (used.length === 0) return
+    setTagHistory(prev => {
+      if (prev === null) return prev
+      const rest = prev.filter(h => !used.includes(h.label))
+      const bumped = used.map(label => {
+        const old = prev.find(h => h.label === label)
+        return { label, count: (old?.count || 0) + 1, last_used: now }
+      })
+      return [...bumped, ...rest]
+    })
+  }
+
   function openTagEditor() {
-    setTagEditorValue(sessionTags.join(', '))
+    const v = sessionTags.join(', ')
+    setTagEditorValue(v ? v + ', ' : '')
     setTagEditorOpen(true)
+    loadTagHistory()
   }
 
   function applySessionTags() {
@@ -885,6 +926,13 @@ export default function Home() {
                   value={tagEditorValue}
                   onChange={e => setTagEditorValue(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter') applySessionTags() }}
+                />
+                <TagSuggestions
+                  history={tagHistory || []}
+                  query={tagEditorValue}
+                  exclude={committedTokens(tagEditorValue)}
+                  onPick={label => setTagEditorValue(v => replaceLastToken(v, label))}
+                  lang={i18n.language}
                 />
                 <div className="session-tag-editor-actions">
                   <button type="button" className="send-btn" onClick={applySessionTags}>
@@ -1661,6 +1709,16 @@ export default function Home() {
               onChange={e => setEventName(e.target.value)}
               className="text-input"
             />
+            <div style={{ marginTop: 6 }}>
+              <TagSuggestions
+                history={tagHistory || []}
+                query={eventName.replace(/[,、]/g, ' ')}
+                exclude={[eventName.trim()]}
+                onPick={label => setEventName(label)}
+                max={6}
+                lang={i18n.language}
+              />
+            </div>
 
             <label className="field-label" style={{ marginTop: 20 }}>{t('context.met_label')}</label>
             <input

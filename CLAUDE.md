@@ -381,3 +381,10 @@ Supabase Auth → Email → SMTP Settings にカスタムSMTPを設定済み（2
 - トースト（`showToast`）＋保存中インジケーター（`pendingSaves`）を追加。保存中は `beforeunload` で離脱警告
 - 重複モードの `/api/encounters/save` 失敗を `r.ok` でチェックするよう修正
 - i18n: `context.save_later` を廃止し `context.save_next` / `context.save_view` を追加
+
+**タグ履歴サジェスト（過去タグから選択）。**
+
+- `GET /api/contacts/tag-history` 追加: 自分の contacts の `tags` と `event_name` を統合したラベル一覧 `{ label, count, last_used }` を `last_used` 降順で返す（trimして同一視）
+- `lib/tagHistory.js` 追加: ラベル集計（`buildTagHistory`）・JST日付変換・エクスポート絞り込み判定（`matchesExportFilter`）・カンマ区切り入力のトークン置換を API / クライアントで共用
+- `components/TagSuggestions.js` 追加: 入力中の末尾トークンで部分一致する過去ラベルを横スクロールのチップで表示（`onMouseDown` preventDefault で input の blur を防ぐ）
+- 候補表示箇所: 撮影前タグバー（`index.js`、末尾トークン置換）／CONTEXT画面のイベント名（置換）／一覧の一括タグ追加（`contacts.js`、ロード済み contacts からローカル集計）／詳細のタグ追加（`contacts/[id].js`、タップで即追加）

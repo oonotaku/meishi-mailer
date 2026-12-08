@@ -5,6 +5,7 @@ import { useTranslation } from 'next-i18next/pages'
 import { supabase } from '../../lib/supabase'
 import { useRequireAuth } from '../../lib/useRequireAuth'
 import { SNS_CONFIG } from '../../lib/snsConfig'
+import TagSuggestions from '../../components/TagSuggestions'
 import i18nConfig from '../../next-i18next.config'
 
 // Locale files are bundled at build time via require() to avoid Vercel serverless cwd issues
@@ -301,6 +302,8 @@ export default function ContactDetail() {
   const [encSaving, setEncSaving] = useState(false)
 
   const [tagInput, setTagInput] = useState('')
+  const [tagInputFocused, setTagInputFocused] = useState(false)
+  const [tagHistory, setTagHistory] = useState(null) // null = 未取得
   const [tagSaving, setTagSaving] = useState(false)
 
   // Expanded card image
@@ -466,6 +469,27 @@ export default function ContactDetail() {
     const merged = Array.from(new Set([...(contact?.tags || []), ...newTags]))
     setTagInput('')
     updateTags(merged)
+  }
+
+  async function loadTagHistory() {
+    if (tagHistory !== null) return
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) return
+      const r = await fetch('/api/contacts/tag-history', {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      })
+      const json = await r.json()
+      if (r.ok) setTagHistory(json.data || [])
+    } catch (e) { console.error('[tagHistory]', e) }
+  }
+
+  // 候補チップのタップで即追加
+  function handlePickTag(label) {
+    const current = contact?.tags || []
+    setTagInput('')
+    if (current.includes(label)) return
+    updateTags([...current, label])
   }
 
   function handleRemoveTag(tagToRemove) {
@@ -1428,12 +1452,25 @@ export default function ContactDetail() {
                   type="text"
                   value={tagInput}
                   onChange={e => setTagInput(e.target.value)}
+                  onFocus={() => { setTagInputFocused(true); loadTagHistory() }}
+                  onBlur={() => setTagInputFocused(false)}
                   placeholder={i18n.language === 'en' ? '+ tag' : '+ タグ追加'}
                   className="tag-add-input"
                   disabled={tagSaving}
                 />
               </form>
             </div>
+            {tagInputFocused && (
+              <div style={{ marginTop: 6 }}>
+                <TagSuggestions
+                  history={tagHistory || []}
+                  query={tagInput}
+                  exclude={contact?.tags || []}
+                  onPick={handlePickTag}
+                  lang={i18n.language}
+                />
+              </div>
+            )}
           </div>
 
           {/* ── 複数名刺バッジ（タップで切替）── */}
