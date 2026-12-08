@@ -388,3 +388,9 @@ Supabase Auth → Email → SMTP Settings にカスタムSMTPを設定済み（2
 - `lib/tagHistory.js` 追加: ラベル集計（`buildTagHistory`）・JST日付変換・エクスポート絞り込み判定（`matchesExportFilter`）・カンマ区切り入力のトークン置換を API / クライアントで共用
 - `components/TagSuggestions.js` 追加: 入力中の末尾トークンで部分一致する過去ラベルを横スクロールのチップで表示（`onMouseDown` preventDefault で input の blur を防ぐ）
 - 候補表示箇所: 撮影前タグバー（`index.js`、末尾トークン置換）／CONTEXT画面のイベント名（置換）／一覧の一括タグ追加（`contacts.js`、ロード済み contacts からローカル集計）／詳細のタグ追加（`contacts/[id].js`、タップで即追加）
+
+**Excelエクスポートの絞り込み。**
+
+- `/api/contacts/export` が POST に対応（GET は後方互換で全件）。body: `{ labels?, from?, to?, ids? }`。登録日（`created_at`）は JST 基準で `.gte/.lt` 絞り込み、`labels` は取得後に JS で `tags`/`event_name` の OR 判定。0件は `400 { error: 'no_rows' }`
+- ファイル名は条件に応じて `koryu_${ラベル or 期間}_${今日}.xlsx`（`Content-Disposition` に `filename*=UTF-8''` を併記）
+- `contacts.js`: 「Excelエクスポート」でボトムシートを開く。対象＝すべて／選択中のN件（選択モード時）／条件で絞り込む（タグ・イベントのトグルチップ複数選択＋登録日範囲＋クイック「今日/直近7日/今月」）。該当件数はロード済み contacts に `matchesExportFilter` を適用してリアルタイム表示、0件ならダウンロード不可

@@ -5,7 +5,7 @@ import { useTranslation } from 'next-i18next/pages'
 import { serverSideTranslations } from 'next-i18next/pages/serverSideTranslations'
 import { supabase } from '../lib/supabase'
 import { useRequireAuth } from '../lib/useRequireAuth'
-import { buildTagHistory, committedTokens, replaceLastToken } from '../lib/tagHistory'
+import { buildTagHistory, matchesExportFilter, committedTokens, replaceLastToken, jstDateOffset } from '../lib/tagHistory'
 import TagSuggestions from '../components/TagSuggestions'
 
 function ConnectionBadge({ contact }) {
@@ -39,6 +39,11 @@ export default function Contacts() {
   const [bulkTagValue, setBulkTagValue] = useState('')
   const [showBulkTagInput, setShowBulkTagInput] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [showExportSheet, setShowExportSheet] = useState(false)
+  const [exportScope, setExportScope] = useState('all') // 'all' | 'selected' | 'filter'
+  const [exportLabels, setExportLabels] = useState([])
+  const [exportFrom, setExportFrom] = useState('')
+  const [exportTo, setExportTo] = useState('')
   const debounceRef = useRef(null)
   const router = useRouter()
 
@@ -98,6 +103,14 @@ export default function Contacts() {
   const displayContacts = searchResults !== null ? searchResults : contacts
   const tagHistory = useMemo(() => buildTagHistory(contacts), [contacts])
 
+  const canExportSelected = selectMode && selectedIds.length > 0
+  const exportFilter = exportScope === 'selected'
+    ? { ids: selectedIds }
+    : exportScope === 'filter'
+      ? { labels: exportLabels, from: exportFrom || undefined, to: exportTo || undefined }
+      : {}
+  const exportCount = contacts.filter(c => matchesExportFilter(c, exportFilter)).length
+
   function toggleSelect(id) {
     setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
   }
@@ -138,23 +151,51 @@ export default function Contacts() {
     }
   }
 
+  function openExportSheet() {
+    setExportScope(canExportSelected ? 'selected' : 'all')
+    setShowExportSheet(true)
+  }
+
+  function toggleExportLabel(label) {
+    setExportLabels(prev => prev.includes(label) ? prev.filter(l => l !== label) : [...prev, label])
+  }
+
+  function setQuickRange(kind) {
+    const today = jstDateOffset(0)
+    if (kind === 'today') { setExportFrom(today); setExportTo(today) }
+    if (kind === '7d') { setExportFrom(jstDateOffset(-6)); setExportTo(today) }
+    if (kind === 'month') { setExportFrom(today.slice(0, 8) + '01'); setExportTo(today) }
+  }
+
   async function handleExport() {
     setExporting(true)
     try {
       const { data: { session } } = await supabase.auth.getSession()
       const r = await fetch('/api/contacts/export', {
-        headers: { Authorization: `Bearer ${session.access_token}` },
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify(exportFilter),
       })
+      if (r.status === 400) {
+        const json = await r.json().catch(() => ({}))
+        if (json.error === 'no_rows') {
+          alert(i18n.language === 'en' ? 'No matching contacts' : '該当するつながりがありません')
+          return
+        }
+      }
       if (!r.ok) throw new Error('export failed')
+      const disposition = r.headers.get('Content-Disposition') || ''
+      const m = disposition.match(/filename\*=UTF-8''([^;]+)/i)
       const blob = await r.blob()
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `koryu_contacts_${new Date().toISOString().slice(0, 10)}.xlsx`
+      a.download = m ? decodeURIComponent(m[1]) : `koryu_contacts_${new Date().toISOString().slice(0, 10)}.xlsx`
       document.body.appendChild(a)
       a.click()
       a.remove()
       URL.revokeObjectURL(url)
+      setShowExportSheet(false)
     } catch (e) {
       alert(i18n.language === 'en' ? 'Failed to export' : 'エクスポートに失敗しました')
     } finally {
@@ -220,7 +261,7 @@ export default function Contacts() {
                 : (i18n.language === 'en' ? 'Select all' : 'すべて選択')}
             </button>
           )}
-          <button type="button" className="list-action-btn" onClick={handleExport} disabled={exporting}>
+          <button type="button" className="list-action-btn" onClick={openExportSheet} disabled={exporting}>
             {exporting
               ? (i18n.language === 'en' ? 'Exporting…' : '出力中…')
               : (i18n.language === 'en' ? 'Export Excel' : 'Excelエクスポート')}
@@ -321,6 +362,82 @@ export default function Contacts() {
                 </button>
               </>
             )}
+          </div>
+        )}
+
+        {showExportSheet && (
+          <div className="sheet-overlay" onClick={() => !exporting && setShowExportSheet(false)}>
+            <div className="sheet" onClick={e => e.stopPropagation()}>
+              <div className="sheet-title">{i18n.language === 'en' ? 'Export Excel' : 'Excelエクスポート'}</div>
+
+              <div className="sheet-label">{i18n.language === 'en' ? 'Target' : '対象'}</div>
+              <label className="radio-row">
+                <input type="radio" checked={exportScope === 'all'} onChange={() => setExportScope('all')} />
+                {i18n.language === 'en' ? `All (${contacts.length})` : `すべて（${contacts.length}件）`}
+              </label>
+              {canExportSelected && (
+                <label className="radio-row">
+                  <input type="radio" checked={exportScope === 'selected'} onChange={() => setExportScope('selected')} />
+                  {i18n.language === 'en' ? `${selectedIds.length} selected` : `選択中の ${selectedIds.length}件`}
+                </label>
+              )}
+              <label className="radio-row">
+                <input type="radio" checked={exportScope === 'filter'} onChange={() => setExportScope('filter')} />
+                {i18n.language === 'en' ? 'Filter by conditions' : '条件で絞り込む'}
+              </label>
+
+              {exportScope === 'filter' && (
+                <div className="filter-box">
+                  <div className="sheet-label">{i18n.language === 'en' ? 'Tag / Event (multiple)' : 'タグ / イベント（複数選択可）'}</div>
+                  {tagHistory.length === 0 ? (
+                    <div className="filter-empty">{i18n.language === 'en' ? 'No tags yet' : 'タグはまだありません'}</div>
+                  ) : (
+                    <div className="label-chips">
+                      {tagHistory.map(h => (
+                        <button
+                          key={h.label}
+                          type="button"
+                          className={`label-chip ${exportLabels.includes(h.label) ? 'on' : ''}`}
+                          onClick={() => toggleExportLabel(h.label)}
+                        >
+                          {h.label} <span className="label-chip-count">· {h.count}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="sheet-label">{i18n.language === 'en' ? 'Registered date' : '登録日'}</div>
+                  <div className="date-row">
+                    <input type="date" className="text-input" value={exportFrom} onChange={e => setExportFrom(e.target.value)} />
+                    <span className="date-sep">〜</span>
+                    <input type="date" className="text-input" value={exportTo} onChange={e => setExportTo(e.target.value)} />
+                  </div>
+                  <div className="quick-row">
+                    <button type="button" className="list-action-btn" onClick={() => setQuickRange('today')}>{i18n.language === 'en' ? 'Today' : '今日'}</button>
+                    <button type="button" className="list-action-btn" onClick={() => setQuickRange('7d')}>{i18n.language === 'en' ? 'Last 7 days' : '直近7日'}</button>
+                    <button type="button" className="list-action-btn" onClick={() => setQuickRange('month')}>{i18n.language === 'en' ? 'This month' : '今月'}</button>
+                    {(exportFrom || exportTo) && (
+                      <button type="button" className="list-action-btn" onClick={() => { setExportFrom(''); setExportTo('') }}>{i18n.language === 'en' ? 'Clear' : 'クリア'}</button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="match-count">
+                {i18n.language === 'en' ? `Matches: ${exportCount}` : `該当: ${exportCount}件`}
+              </div>
+
+              <div className="sheet-actions">
+                <button type="button" className="send-btn" onClick={handleExport} disabled={exporting || exportCount === 0}>
+                  {exporting
+                    ? (i18n.language === 'en' ? 'Exporting…' : '出力中…')
+                    : (i18n.language === 'en' ? 'Download' : 'ダウンロード')}
+                </button>
+                <button type="button" className="ghost-btn" onClick={() => setShowExportSheet(false)} disabled={exporting}>
+                  {i18n.language === 'en' ? 'Cancel' : 'キャンセル'}
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -655,6 +772,83 @@ export default function Contacts() {
         .bulk-bar.with-sugg { flex-wrap: wrap; }
         .bulk-sugg { flex-basis: 100%; min-width: 0; }
         .bulk-count { flex-shrink: 0; font-size: 13px; color: #f0ede8; }
+        .sheet-overlay {
+          position: fixed;
+          inset: 0;
+          background: rgba(0,0,0,0.6);
+          display: flex;
+          align-items: flex-end;
+          justify-content: center;
+          z-index: 60;
+        }
+        .sheet {
+          width: 100%;
+          max-width: 430px;
+          max-height: 85vh;
+          overflow-y: auto;
+          background: #14141c;
+          border-top: 1px solid rgba(255,255,255,0.1);
+          border-radius: 16px 16px 0 0;
+          padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
+          color: #f0ede8;
+        }
+        .sheet-title { font-size: 16px; font-weight: 700; margin-bottom: 12px; }
+        .sheet-label { font-size: 12px; color: #8a8690; margin: 12px 0 6px; }
+        .radio-row {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 6px 0;
+          font-size: 14px;
+          cursor: pointer;
+        }
+        .radio-row input { accent-color: #7b9e87; }
+        .filter-box {
+          margin-top: 6px;
+          padding: 4px 12px 12px;
+          background: rgba(255,255,255,0.03);
+          border: 1px solid rgba(255,255,255,0.08);
+          border-radius: 10px;
+        }
+        .filter-empty { font-size: 12px; color: #5a5650; }
+        .label-chips {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+          max-height: 160px;
+          overflow-y: auto;
+        }
+        .label-chip {
+          padding: 5px 10px;
+          background: rgba(255,255,255,0.04);
+          border: 1px solid rgba(255,255,255,0.12);
+          border-radius: 999px;
+          color: #f0ede8;
+          font-size: 12px;
+          font-family: inherit;
+          cursor: pointer;
+        }
+        .label-chip.on { background: rgba(123,158,135,0.3); border-color: #7b9e87; color: #cfe3d6; }
+        .label-chip-count { color: #7b9e87; }
+        .date-row { display: flex; align-items: center; gap: 6px; }
+        .date-row .text-input { min-width: 0; color-scheme: dark; }
+        .date-sep { color: #8a8690; font-size: 13px; }
+        .quick-row { display: flex; gap: 6px; margin-top: 8px; }
+        .match-count { margin: 14px 0 10px; font-size: 14px; font-weight: 700; color: #7b9e87; }
+        .sheet-actions { display: flex; gap: 8px; }
+        .sheet-actions .send-btn { flex: 1; padding: 10px 14px; }
+        .send-btn:disabled { opacity: .5; cursor: default; }
+        .ghost-btn {
+          flex-shrink: 0;
+          padding: 10px 14px;
+          background: transparent;
+          border: 1px solid rgba(255,255,255,0.15);
+          border-radius: 8px;
+          color: #f0ede8;
+          font-size: 13px;
+          font-family: inherit;
+          cursor: pointer;
+        }
         .text-input {
           flex: 1;
           padding: 8px 10px;
