@@ -1,12 +1,9 @@
 import { supabaseAdmin } from '../../../../lib/supabaseAdmin'
+import { normalizeSiteUrl } from '../../../../lib/emailSignature'
 
 export default async function handler(req, res) {
   const { code, state: token, error } = req.query
-  const siteUrl = (
-    process.env.NEXT_PUBLIC_SITE_URL ||
-    process.env.NEXT_PUBLIC_BASE_URL ||
-    'https://koryu.app'
-  ).trim()
+  const siteUrl = normalizeSiteUrl(process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_BASE_URL)
 
   if (error || !code || !token) {
     return res.redirect(`${siteUrl}/auth/gmail-done?status=error`)

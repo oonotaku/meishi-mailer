@@ -7,7 +7,7 @@ import { useRequireAuth } from '../../lib/useRequireAuth'
 import { SNS_CONFIG } from '../../lib/snsConfig'
 import TagSuggestions from '../../components/TagSuggestions'
 import i18nConfig from '../../next-i18next.config'
-import { getSignatureParts } from '../../lib/emailSignature'
+import { buildProfileUrl, getSignatureParts } from '../../lib/emailSignature'
 
 // SSR では useLayoutEffect が警告を出すためクライアントのみで使う
 const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
@@ -1580,7 +1580,9 @@ export default function ContactDetail() {
           {/* Koryuプロフィールボタン */}
           {contact.koryu_user_id && (
             <a
-              href={`https://koryu.app/p/${contact.koryu_user_id}`}
+              href={meishiProfile?.user_id === contact.koryu_user_id
+                ? meishiProfile.profile_url
+                : buildProfileUrl({ userId: contact.koryu_user_id })}
               target="_blank"
               rel="noopener noreferrer"
               style={{
@@ -2046,7 +2048,7 @@ export default function ContactDetail() {
 
           {/* ── メール全画面プレビュー（相手に画面を見せる想定。実際のメールに近い見た目） ── */}
           {emailStep === 'preview' && emailFullscreen && (() => {
-            const sig = getSignatureParts({ name: profile?.name, primaryAffil, userId: user?.id, siteUrl: process.env.NEXT_PUBLIC_SITE_URL || (typeof window !== 'undefined' ? window.location.origin : '') })
+            const sig = getSignatureParts({ name: profile?.name, primaryAffil, userId: user?.id, username: profile?.username, plan: profile?.plan })
             const sendDisabled = emailSending || !emailSubject || !emailBody
             const sendLabel = emailSending ? (i18n.language === 'ja' ? '送信中…' : 'Sending…') : t('contact.send_now')
             return (

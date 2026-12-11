@@ -7,6 +7,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/useAuth'
 import { SNS_CONFIG, PRESET_CATEGORIES } from '../lib/snsConfig'
 import { committedTokens, replaceLastToken } from '../lib/tagHistory'
+import { buildProfileUrl, stripProtocol } from '../lib/emailSignature'
 import TagSuggestions from '../components/TagSuggestions'
 
 const STEPS = { UPLOAD: 0, ANALYZING: 1, CONFIRM: 2, CONTEXT: 3, SENDING: 4, DONE: 5, ERROR: 6, DUPLICATE_EMAIL: 7, DUPLICATE_NAME: 8, USER_QR_SCAN: 'USER_QR_SCAN', USER_QR_CONFIRM: 'USER_QR_CONFIRM' }
@@ -155,24 +156,24 @@ export default function Home() {
 
       if (qr) {
         const url = qr.data
-        const match = url.match(/koryu\.app\/p\/([0-9a-f-]{36})/i)
-          || url.match(/meishi-mailer\.com\/p\/([0-9a-f-]{36})/i)
-          || url.match(/meishi-mailer-mu\.vercel\.app\/p\/([0-9a-f-]{36})/i)
+        const match = url.match(
+          // UUID（36文字）またはカスタムusername（3〜30文字）
+          /(?:koryu\.app|meishi-mailer\.com|meishi-mailer-mu\.vercel\.app)\/p\/([0-9a-z_-]{3,36})(?=[/?#]|$)/i
+        )
 
         if (match) {
           qrScanningRef.current = false
           if (stream) stream.getTracks().forEach(t => t.stop())
 
-          const userId = match[1]
+          const r = await fetch(`/api/profile/public?userId=${encodeURIComponent(match[1])}`)
+          if (!r.ok) { alert('プロフィールの取得に失敗しました。'); setStep(STEPS.UPLOAD); return }
+          const data = await r.json()
+          const userId = data.id // usernameのQRでも以降は必ずUUIDで扱う
           if (userId === user?.id) {
             alert('自分自身のQRコードです。')
             setStep(STEPS.UPLOAD)
             return
           }
-
-          const r = await fetch(`/api/profile/public?userId=${userId}`)
-          if (!r.ok) { alert('プロフィールの取得に失敗しました。'); setStep(STEPS.UPLOAD); return }
-          const data = await r.json()
           setScannedProfile(data)
           setScannedUserId(userId)
 
@@ -996,13 +997,13 @@ export default function Home() {
                         </div>
                         <div style={{background:'#fff', borderRadius:16, padding:14, display:'inline-block'}}>
                           <img
-                            src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(`https://koryu.app/p/${profile?.username || user.id}`)}&bgcolor=ffffff&color=111111&margin=2`}
+                            src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(buildProfileUrl({ userId: user.id, username: profile?.username, plan: profile?.plan }))}&bgcolor=ffffff&color=111111&margin=2`}
                             alt="My QR"
                             style={{width:220, height:220, display:'block'}}
                           />
                         </div>
                         <div style={{fontSize:13, color:'#c8c4e0', fontFamily:'DM Mono, monospace', textAlign:'center', letterSpacing:'0.02em', fontWeight:600}}>
-                          koryu.app/p/{profile?.username || user.id.slice(0, 16) + '...'}
+                          {stripProtocol(buildProfileUrl({ userId: user.id.slice(0, 16) + '...', username: profile?.username, plan: profile?.plan }))}
                         </div>
                         <button className="qr-sheet-cancel" style={{width:'100%'}} onClick={() => setShowMyQr(false)}>
                           {i18n.language === 'en' ? 'Close' : '閉じる'}

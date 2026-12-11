@@ -52,7 +52,7 @@ export default async function handler(req, res) {
 
   const { data: profile } = await supabaseAdmin
     .from('profiles')
-    .select(`name, sender_email, sendgrid_api_key, smtp_provider, smtp_host, smtp_port, smtp_user, smtp_password, gmail_refresh_token, gmail_email,
+    .select(`name, username, plan, sender_email, sendgrid_api_key, smtp_provider, smtp_host, smtp_port, smtp_user, smtp_password, gmail_refresh_token, gmail_email,
       sns_line, sns_whatsapp, sns_x, sns_instagram, sns_facebook,
       sns_linkedin, sns_tiktok, sns_youtube, sns_threads, sns_telegram,
       sns_wechat, sns_discord, sns_github, sns_bluesky, sns_pinterest,
@@ -66,7 +66,13 @@ export default async function handler(req, res) {
     .eq('user_id', user.id)
     .order('order_index', { ascending: true })
     .limit(1)
-  const sig = getSignatureParts({ name: profile?.name, primaryAffil: affiliations?.[0], userId: user.id })
+  const sig = getSignatureParts({
+    name: profile?.name,
+    primaryAffil: affiliations?.[0],
+    userId: user.id,
+    username: profile?.username,
+    plan: profile?.plan,
+  })
 
   try {
     await sendEmail(profile, {

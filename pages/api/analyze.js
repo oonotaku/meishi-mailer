@@ -1,3 +1,4 @@
+import { buildProfileUrl } from '../../lib/emailSignature'
 import Anthropic from '@anthropic-ai/sdk'
 import { supabaseAdmin } from '../../lib/supabaseAdmin'
 import { SNS_CONFIG } from '../../lib/snsConfig'
@@ -137,7 +138,7 @@ ${qrContext}`
     if (emails.length > 0) {
       const { data: profileMatch } = await supabaseAdmin
         .from('profiles')
-        .select('id, name, avatar_url')
+        .select('id, name, avatar_url, username, plan')
         .ilike('email', emails[0])
         .maybeSingle()
       if (profileMatch && profileMatch.id !== user.id) {
@@ -145,7 +146,7 @@ ${qrContext}`
           user_id: profileMatch.id,
           name: profileMatch.name,
           avatar_url: profileMatch.avatar_url,
-          profile_url: `https://koryu.app/p/${profileMatch.id}`,
+          profile_url: buildProfileUrl({ userId: profileMatch.id, username: profileMatch.username, plan: profileMatch.plan }),
         }
       }
     }

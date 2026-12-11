@@ -1,17 +1,32 @@
 import { supabaseAdmin } from '../../../lib/supabaseAdmin'
+import { buildProfileUrl } from '../../../lib/emailSignature'
 
 const SNS_KEYS = ['sns_line','sns_whatsapp','sns_instagram','sns_x','sns_facebook','sns_tiktok','sns_threads','sns_telegram','sns_wechat','sns_linkedin','sns_github','sns_vercel','sns_note','sns_wantedly','sns_youtube','sns_discord','sns_bluesky','sns_pinterest','sns_sansan','sns_eight','sns_mybridge']
+
+const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).end()
 
-  const { userId } = req.query
-  if (!userId) return res.status(400).json({ error: 'userId required' })
+  const { userId: handle } = req.query
+  if (!handle) return res.status(400).json({ error: 'userId required' })
+
+  // UUID でなければカスタム username として解決する（QRにはusernameのURLが入ることがある）
+  let userId = handle
+  if (!UUID_RE.test(handle)) {
+    const { data: byUsername } = await supabaseAdmin
+      .from('profiles')
+      .select('id')
+      .eq('username', handle.toLowerCase())
+      .maybeSingle()
+    if (!byUsername) return res.status(404).json({ error: 'not found' })
+    userId = byUsername.id
+  }
 
   const [profileRes, affiliationsRes, blocksRes] = await Promise.all([
     supabaseAdmin
       .from('profiles')
-      .select(`id, name, bio, avatar_url, profile_theme, ${SNS_KEYS.join(', ')}`)
+      .select(`id, name, bio, avatar_url, profile_theme, username, plan, ${SNS_KEYS.join(', ')}`)
       .eq('id', userId)
       .single(),
     supabaseAdmin
@@ -46,7 +61,7 @@ export default async function handler(req, res) {
     title: aff?.title || '',
     email: aff?.show_email ? aff.contact_email : null,
     phone: aff?.show_phone ? aff.phone : null,
-    profile_url: `https://koryu.app/p/${profile.id}`,
+    profile_url: buildProfileUrl({ userId: profile.id, username: profile.username, plan: profile.plan }),
     profile_theme: profile.profile_theme || 'dark',
     blocks: blocksRes.data || [],
     extracted_sns,

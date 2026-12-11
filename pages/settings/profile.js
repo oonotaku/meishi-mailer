@@ -6,6 +6,10 @@ import { serverSideTranslations } from 'next-i18next/pages/serverSideTranslation
 import { supabase } from '../../lib/supabase'
 import { useRequireAuth } from '../../lib/useRequireAuth'
 import { SNS_CONFIG, PRESET_CATEGORIES } from '../../lib/snsConfig'
+import { buildProfileUrl, stripProtocol } from '../../lib/emailSignature'
+
+// 画面表示用のURL接頭辞（例: koryu.app/p/）
+const PROFILE_URL_PREFIX = stripProtocol(buildProfileUrl({ userId: '' }))
 
 const THEME_DEFS = [
   { id: 'dark',     bg: '#0a0a0a', card: '#1a1a1a', accent: '#22c55e', text: '#ffffff' },
@@ -1181,28 +1185,22 @@ export default function ProfileSettings() {
             <div style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.4)', letterSpacing: '0.05em', textTransform: 'uppercase', marginBottom: 10 }}>
               {t('profile.profile_url_label')}
             </div>
-            {username ? (
+            {username && profile?.plan === 'pro' ? (
               <div>
                 <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.5)', marginBottom: 8 }}>
-                  koryu.app/p/<span style={{ color: '#4ade80', fontWeight: 700 }}>{username}</span>
+                  {PROFILE_URL_PREFIX}<span style={{ color: '#4ade80', fontWeight: 700 }}>{username}</span>
                 </div>
-                {profile?.plan === 'pro' ? (
-                  <button
-                    onClick={() => setShowUsernameWarning(true)}
-                    style={{ fontSize: 12, color: 'rgba(255,255,255,0.4)', background: 'none', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 8, padding: '6px 12px', cursor: 'pointer' }}
-                  >
-                    変更する
-                  </button>
-                ) : (
-                  <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.3)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    🔒 変更はProプランのみ
-                  </div>
-                )}
+                <button
+                  onClick={() => setShowUsernameWarning(true)}
+                  style={{ fontSize: 12, color: 'rgba(255,255,255,0.4)', background: 'none', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 8, padding: '6px 12px', cursor: 'pointer' }}
+                >
+                  変更する
+                </button>
               </div>
             ) : profile?.plan === 'pro' ? (
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 8 }}>
-                  <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)' }}>koryu.app/p/</span>
+                  <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)' }}>{PROFILE_URL_PREFIX}</span>
                   <input
                     type="text"
                     value={usernameInput}
@@ -1227,7 +1225,7 @@ export default function ProfileSettings() {
             ) : (
               <div>
                 <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)', marginBottom: 10 }}>
-                  koryu.app/p/<span style={{ color: 'rgba(255,255,255,0.25)' }}>{user?.id?.slice(0, 8)}…</span>
+                  {PROFILE_URL_PREFIX}<span style={{ color: 'rgba(255,255,255,0.25)' }}>{user?.id?.slice(0, 8)}…</span>
                 </div>
                 <button
                   onClick={() => {
@@ -1249,11 +1247,11 @@ export default function ProfileSettings() {
                 <div style={{ fontSize: 20, marginBottom: 12 }}>⚠️</div>
                 <div style={{ fontSize: 15, fontWeight: 700, color: '#fff', marginBottom: 12 }}>ユーザー名を変更しますか？</div>
                 <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.6)', marginBottom: 16, lineHeight: 1.6 }}>
-                  現在のURL <span style={{ color: '#4ade80' }}>koryu.app/p/{username}</span> は即座に使用できなくなります。<br /><br />
+                  現在のURL <span style={{ color: '#4ade80' }}>{PROFILE_URL_PREFIX}{username}</span> は即座に使用できなくなります。<br /><br />
                   名刺・SNS・共有済みリンクをすべて更新する必要があります。
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 16 }}>
-                  <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)' }}>koryu.app/p/</span>
+                  <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)' }}>{PROFILE_URL_PREFIX}</span>
                   <input
                     type="text"
                     value={usernameInput}

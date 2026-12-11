@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../../../lib/supabaseAdmin'
+import { buildProfileUrl } from '../../../lib/emailSignature'
 
 const SNS_KEYS = ['sns_line','sns_whatsapp','sns_instagram','sns_x','sns_facebook','sns_tiktok','sns_threads','sns_telegram','sns_wechat','sns_linkedin','sns_github','sns_vercel','sns_note','sns_wantedly','sns_youtube','sns_discord','sns_bluesky','sns_pinterest','sns_sansan','sns_eight','sns_mybridge']
 
@@ -10,7 +11,7 @@ export default async function handler(req, res) {
 
   const { data } = await supabaseAdmin
     .from('profiles')
-    .select(`id, name, avatar_url, bio, profile_theme, ${SNS_KEYS.join(', ')}`)
+    .select(`id, name, avatar_url, bio, profile_theme, username, plan, ${SNS_KEYS.join(', ')}`)
     .ilike('email', email)
     .maybeSingle()
 
@@ -39,13 +40,14 @@ export default async function handler(req, res) {
 
   res.json({
     user_id: data.id,
+    username: data.plan === 'pro' ? (data.username || null) : null,
     name: data.name,
     avatar_url: data.avatar_url,
     bio: data.bio,
     profile_theme: data.profile_theme || 'dark',
     extracted_sns,
     blocks: blocksRes.data || [],
-    profile_url: `https://koryu.app/p/${data.id}`,
+    profile_url: buildProfileUrl({ userId: data.id, username: data.username, plan: data.plan }),
     company: aff?.company_name || '',
     title: aff?.title || '',
     email: aff?.show_email ? aff.contact_email : null,
