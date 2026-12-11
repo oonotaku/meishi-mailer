@@ -195,7 +195,14 @@
     "detect_failed": "Could not detect SNS. Please enter manually.",
     "detected_title": "Detected",
     "detect_confirm": "Add",
-    "detecting": "Detecting SNS..."
+    "detecting": "Detecting SNS...",
+    "fullscreen": "Full screen",
+    "fullscreen_preview": "Email preview",
+    "preview": "Preview",
+    "fullscreen_back": "← Back",
+    "add_cc_bcc": "+ Add CC/BCC",
+    "to_label": "To",
+    "send_now": "Send"
   },
   "team": {
     "page_title": "Team Management — Koryu",

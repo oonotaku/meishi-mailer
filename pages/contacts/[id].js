@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Head from 'next/head'
 import { useRouter } from 'next/router'
 import { useTranslation } from 'next-i18next/pages'
@@ -7,6 +7,17 @@ import { useRequireAuth } from '../../lib/useRequireAuth'
 import { SNS_CONFIG } from '../../lib/snsConfig'
 import TagSuggestions from '../../components/TagSuggestions'
 import i18nConfig from '../../next-i18next.config'
+import { getSignatureParts } from '../../lib/emailSignature'
+
+// SSR では useLayoutEffect が警告を出すためクライアントのみで使う
+const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
+
+// textarea を内容に合わせて高さ自動拡張（min-height は CSS 側で担保）
+function autosizeTextarea(el) {
+  if (!el) return
+  el.style.height = 'auto'
+  el.style.height = `${el.scrollHeight}px`
+}
 
 // Locale files are bundled at build time via require() to avoid Vercel serverless cwd issues
 // (process.cwd() differs between build time and runtime in serverless functions)
@@ -291,6 +302,12 @@ export default function ContactDetail() {
   const [ccPickerQuery, setCcPickerQuery] = useState('')
   const [bccPickerQuery, setBccPickerQuery] = useState('')
   const [allContacts, setAllContacts] = useState([])
+  const [showCcBcc, setShowCcBcc] = useState(false)
+  const [emailFullscreen, setEmailFullscreen] = useState(false)
+  const [fsEditMode, setFsEditMode] = useState(false)
+  const [primaryAffil, setPrimaryAffil] = useState(undefined) // undefined=未取得 / null=なし
+  const emailBodyRef = useRef(null)
+  const fsBodyRef = useRef(null)
 
   // Visibility
   const [visibility, setVisibility] = useState('private')
@@ -962,6 +979,8 @@ export default function ContactDetail() {
         created_at: new Date().toISOString(),
       }
       setEncounters(prev => [mailEnc, ...prev])
+      setEmailFullscreen(false)
+      setFsEditMode(false)
       setEmailStep(null)
       setEmailSituation('')
       setEmailMemo('')
@@ -973,6 +992,62 @@ export default function ContactDetail() {
       setEmailSending(false)
     }
   }
+
+  // ── シート / 全画面プレビュー表示中は背景（body）のスクロールをロック ──
+  // iOS Safari は body の overflow:hidden だけでは止まらないため position:fixed で固定し、閉じたら位置を復元する
+  const anySheetOpen = !!(
+    showCardSelector || pendingAddCard || showDeleteContactModal ||
+    deleteCardConfirmIdx !== null || showMergeModal || emailStep || emailFullscreen
+  )
+  useEffect(() => {
+    if (!anySheetOpen) return
+    const body = document.body
+    const scrollY = window.scrollY
+    const prev = {
+      overflow: body.style.overflow, position: body.style.position,
+      top: body.style.top, left: body.style.left, right: body.style.right, width: body.style.width,
+    }
+    body.style.overflow = 'hidden'
+    body.style.position = 'fixed'
+    body.style.top = `-${scrollY}px`
+    body.style.left = '0'
+    body.style.right = '0'
+    body.style.width = '100%'
+    return () => {
+      Object.assign(body.style, prev)
+      window.scrollTo(0, scrollY)
+    }
+  }, [anySheetOpen])
+
+  // プレビューシートを開いた時: CC/BCC が入っていれば展開、署名用の所属を取得
+  useEffect(() => {
+    if (emailStep !== 'preview') {
+      if (!emailStep) { setEmailFullscreen(false); setFsEditMode(false) }
+      return
+    }
+    setShowCcBcc(emailCc.length > 0 || emailBcc.length > 0)
+    if (primaryAffil !== undefined) return
+    ;(async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession()
+        if (!session) return
+        const r = await fetch('/api/profile/affiliations', {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+        })
+        const json = await r.json()
+        setPrimaryAffil(json.affiliations?.[0] || null)
+      } catch (e) {
+        setPrimaryAffil(null)
+      }
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [emailStep])
+
+  // 本文 textarea の高さを内容に合わせて更新（入力・生成完了・展開時）
+  useIsoLayoutEffect(() => {
+    autosizeTextarea(emailBodyRef.current)
+    autosizeTextarea(fsBodyRef.current)
+  }, [emailBody, emailStep, showCcBcc, emailFullscreen, fsEditMode])
 
   const cardImages = (c) => {
     if (c?.card_signed_urls?.length) return c.card_signed_urls
@@ -1770,9 +1845,14 @@ export default function ContactDetail() {
           {/* ── メール送信シート: プレビュー・編集 ── */}
           {emailStep === 'preview' && (
             <div className="sheet-overlay" onClick={() => !emailSending && setEmailStep(null)}>
-              <div className="sheet-box" onClick={e => e.stopPropagation()} style={{ maxHeight: '82vh', overflowY: 'auto', position: 'relative' }}>
+              <div className="sheet-box email-sheet" onClick={e => e.stopPropagation()}>
                 <div className="sheet-title">{i18n.language === 'ja' ? 'メールを確認・編集' : 'Preview & edit'}</div>
 
+                {!showCcBcc ? (
+                  <button type="button" className="cc-toggle-link" onClick={() => setShowCcBcc(true)}>
+                    {t('contact.add_cc_bcc')}
+                  </button>
+                ) : (<>
                 {/* CC */}
                 <label className="field-label">CC（任意）</label>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
@@ -1915,6 +1995,8 @@ export default function ContactDetail() {
                 )}
                 </div>
 
+                </>)}
+
                 <label className="field-label">{t('contact.subject')}</label>
                 <input
                   type="text"
@@ -1922,34 +2004,123 @@ export default function ContactDetail() {
                   value={emailSubject}
                   onChange={e => setEmailSubject(e.target.value)}
                 />
-                <label className="field-label" style={{ marginTop: 12 }}>{t('contact.body')}</label>
+                <div className="body-label-row">
+                  <label className="field-label" style={{ marginBottom: 0 }}>{t('contact.body')}</label>
+                  <button type="button" className="fs-open-btn" onClick={() => { setFsEditMode(false); setEmailFullscreen(true) }}>
+                    ⤢ {t('contact.fullscreen')}
+                  </button>
+                </div>
                 <textarea
-                  className="textarea"
+                  ref={emailBodyRef}
+                  className="textarea email-body-textarea"
                   rows={7}
                   value={emailBody}
-                  onChange={e => setEmailBody(e.target.value)}
+                  onChange={e => { setEmailBody(e.target.value); autosizeTextarea(e.target) }}
                 />
-                <button
-                  className="ctx-save-btn"
-                  style={{ background: '#1e1e2a', border: '1px solid #2e2e3a', color: '#c0bfbb', marginBottom: 8 }}
-                  disabled={emailGenerating}
-                  onClick={handleGenerateEmail}
-                >
-                  {emailGenerating ? (i18n.language === 'ja' ? '生成中…' : 'Generating…') : (i18n.language === 'ja' ? '再生成する' : 'Regenerate')}
-                </button>
-                <button
-                  className="ctx-save-btn"
-                  disabled={emailSending || !emailSubject || !emailBody}
-                  onClick={handleEmailSend}
-                >
-                  {emailSending ? (i18n.language === 'ja' ? '送信中…' : 'Sending…') : (i18n.language === 'ja' ? '送信して交流を記録する' : 'Send & record interaction')}
-                </button>
-                <button className="ghost-btn" style={{ marginTop: 0 }} disabled={emailSending} onClick={() => setEmailStep(null)}>
-                  {t('contact.cancel')}
-                </button>
+
+                <div className="email-sheet-actions">
+                  <button
+                    className="ctx-save-btn"
+                    disabled={emailSending || !emailSubject || !emailBody}
+                    onClick={handleEmailSend}
+                  >
+                    {emailSending ? (i18n.language === 'ja' ? '送信中…' : 'Sending…') : (i18n.language === 'ja' ? '送信して交流を記録する' : 'Send & record interaction')}
+                  </button>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      className="ghost-btn"
+                      style={{ color: '#c0bfbb', borderColor: '#2e2e3a' }}
+                      disabled={emailGenerating || emailSending}
+                      onClick={handleGenerateEmail}
+                    >
+                      {emailGenerating ? (i18n.language === 'ja' ? '生成中…' : 'Generating…') : (i18n.language === 'ja' ? '再生成する' : 'Regenerate')}
+                    </button>
+                    <button className="ghost-btn" disabled={emailSending} onClick={() => setEmailStep(null)}>
+                      {t('contact.cancel')}
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           )}
+
+          {/* ── メール全画面プレビュー（相手に画面を見せる想定。実際のメールに近い見た目） ── */}
+          {emailStep === 'preview' && emailFullscreen && (() => {
+            const sig = getSignatureParts({ name: profile?.name, primaryAffil, userId: user?.id, siteUrl: process.env.NEXT_PUBLIC_SITE_URL || (typeof window !== 'undefined' ? window.location.origin : '') })
+            const sendDisabled = emailSending || !emailSubject || !emailBody
+            const sendLabel = emailSending ? (i18n.language === 'ja' ? '送信中…' : 'Sending…') : t('contact.send_now')
+            return (
+              <div className="email-fs" role="dialog" aria-modal="true">
+                <div className="email-fs-header">
+                  <button type="button" className="email-fs-back" disabled={emailSending} onClick={() => { setEmailFullscreen(false); setFsEditMode(false) }}>
+                    {t('contact.fullscreen_back')}
+                  </button>
+                  <span className="email-fs-heading">{t('contact.fullscreen_preview')}</span>
+                  <button type="button" className="email-fs-send-top" disabled={sendDisabled} onClick={handleEmailSend}>
+                    {sendLabel}
+                  </button>
+                </div>
+
+                <div className="email-fs-scroll">
+                  <div className="email-fs-meta">
+                    <div className="email-fs-row">
+                      <span className="email-fs-key">{t('contact.to_label')}</span>
+                      <span className="email-fs-val">
+                        {displayName && <strong>{displayName}</strong>} {displayName ? `<${displayEmail}>` : displayEmail}
+                      </span>
+                    </div>
+                    {emailCc.length > 0 && (
+                      <div className="email-fs-row">
+                        <span className="email-fs-key">CC</span>
+                        <span className="email-fs-val">{emailCc.map(c => c.name ? `${c.name} <${c.email}>` : c.email).join(', ')}</span>
+                      </div>
+                    )}
+                    {emailBcc.length > 0 && (
+                      <div className="email-fs-row">
+                        <span className="email-fs-key">BCC</span>
+                        <span className="email-fs-val">{emailBcc.map(c => c.name ? `${c.name} <${c.email}>` : c.email).join(', ')}</span>
+                      </div>
+                    )}
+                    <div className="email-fs-subject">{emailSubject}</div>
+                  </div>
+
+                  <div className="email-fs-toggle">
+                    <button type="button" className={!fsEditMode ? 'active' : ''} onClick={() => setFsEditMode(false)}>
+                      {t('contact.preview')}
+                    </button>
+                    <button type="button" className={fsEditMode ? 'active' : ''} onClick={() => setFsEditMode(true)}>
+                      {t('contact.edit')}
+                    </button>
+                  </div>
+
+                  {fsEditMode ? (
+                    <textarea
+                      ref={fsBodyRef}
+                      className="email-fs-body email-fs-body-edit"
+                      value={emailBody}
+                      onChange={e => { setEmailBody(e.target.value); autosizeTextarea(e.target) }}
+                    />
+                  ) : (
+                    <div className="email-fs-body">{emailBody}</div>
+                  )}
+
+                  <div className="email-fs-signature">
+                    <hr />
+                    {sig.name && <strong className="email-fs-sig-name">{sig.name}</strong>}
+                    {sig.company && <div className="email-fs-sig-company">{sig.company}</div>}
+                    {sig.title && <div className="email-fs-sig-title">{sig.title}</div>}
+                    <div className="email-fs-sig-url">{sig.profileUrl}</div>
+                  </div>
+                </div>
+
+                <div className="email-fs-footer">
+                  <button className="ctx-save-btn" disabled={sendDisabled} onClick={handleEmailSend}>
+                    {emailSending ? (i18n.language === 'ja' ? '送信中…' : 'Sending…') : (i18n.language === 'ja' ? '送信して交流を記録する' : 'Send & record interaction')}
+                  </button>
+                </div>
+              </div>
+            )
+          })()}
 
           {/* ── 交流履歴 ── */}
           <div className="section">
@@ -2256,6 +2427,109 @@ export default function ContactDetail() {
           border-radius: 16px 16px 0 0;
           padding: 20px 20px 32px;
           display: flex; flex-direction: column; gap: 8px;
+          overscroll-behavior: contain;
+        }
+
+        /* メール確認・編集シート */
+        .email-sheet {
+          max-height: 82vh; max-height: 88dvh;
+          overflow-y: auto; -webkit-overflow-scrolling: touch;
+          position: relative;
+          padding-bottom: 0;
+        }
+        .email-sheet > * { flex-shrink: 0; }
+        .email-body-textarea {
+          flex-shrink: 0; min-height: 40vh;
+          resize: none; overflow: hidden;
+        }
+        .cc-toggle-link {
+          align-self: flex-start;
+          background: none; border: none; padding: 2px 0;
+          color: #7b9e87; font-size: 13px; cursor: pointer;
+          font-family: 'Noto Sans JP', sans-serif;
+        }
+        .body-label-row {
+          display: flex; align-items: center; justify-content: space-between;
+          margin-top: 12px; margin-bottom: 5px;
+        }
+        .fs-open-btn {
+          background: none; border: 1px solid #2e2e3a; border-radius: 6px;
+          color: #c0bfbb; font-size: 12px; padding: 4px 10px; cursor: pointer;
+          font-family: 'Noto Sans JP', sans-serif;
+        }
+        .email-sheet-actions {
+          position: sticky; bottom: 0; z-index: 5;
+          margin: 0 -20px; padding: 12px 20px calc(16px + env(safe-area-inset-bottom));
+          background: #12121a; border-top: 1px solid #2a2a3a;
+          display: flex; flex-direction: column; gap: 8px;
+        }
+
+        /* メール全画面プレビュー */
+        .email-fs {
+          position: fixed; inset: 0; z-index: 400;
+          background: #ffffff; color: #222;
+          display: flex; flex-direction: column;
+          overscroll-behavior: contain;
+        }
+        .email-fs-header {
+          flex-shrink: 0;
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+          padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+          border-bottom: 1px solid #e5e5e5; background: #fafafa;
+        }
+        .email-fs-back {
+          background: none; border: none; color: #333; font-size: 15px;
+          padding: 6px 4px; cursor: pointer; font-family: 'Noto Sans JP', sans-serif;
+        }
+        .email-fs-heading { font-size: 13px; color: #888; font-family: 'Noto Sans JP', sans-serif; }
+        .email-fs-send-top {
+          background: #7b9e87; color: #fff; border: none; border-radius: 8px;
+          padding: 7px 16px; font-size: 14px; font-weight: 700; cursor: pointer;
+          font-family: 'Noto Sans JP', sans-serif;
+        }
+        .email-fs-send-top:disabled { opacity: .5; cursor: not-allowed; }
+        .email-fs-scroll {
+          flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+          overscroll-behavior: contain;
+          padding: 16px 20px 24px;
+          max-width: 640px; width: 100%; margin: 0 auto;
+          font-family: 'Noto Sans JP', sans-serif;
+        }
+        .email-fs-meta { border-bottom: 1px solid #eee; padding-bottom: 12px; margin-bottom: 12px; }
+        .email-fs-row { display: flex; gap: 10px; font-size: 13px; line-height: 1.6; margin-bottom: 4px; }
+        .email-fs-key { color: #999; min-width: 36px; flex-shrink: 0; }
+        .email-fs-val { color: #333; word-break: break-all; }
+        .email-fs-subject { font-size: 18px; font-weight: 700; color: #111; margin-top: 10px; line-height: 1.5; }
+        .email-fs-toggle {
+          display: inline-flex; border: 1px solid #ddd; border-radius: 8px;
+          overflow: hidden; margin-bottom: 14px;
+        }
+        .email-fs-toggle button {
+          background: #fff; border: none; padding: 6px 16px; font-size: 13px;
+          color: #666; cursor: pointer; font-family: 'Noto Sans JP', sans-serif;
+        }
+        .email-fs-toggle button.active { background: #222; color: #fff; }
+        .email-fs-body {
+          font-size: 16px; line-height: 1.8; color: #222;
+          white-space: pre-wrap; word-break: break-word;
+        }
+        .email-fs-body-edit {
+          display: block; width: 100%; min-height: 40vh;
+          border: 1px solid #ccc; border-radius: 8px; padding: 10px 12px;
+          background: #fff; outline: none; resize: none; overflow: hidden;
+          font-family: 'Noto Sans JP', sans-serif;
+        }
+        .email-fs-body-edit:focus { border-color: #7b9e87; }
+        .email-fs-signature { margin-top: 20px; font-size: 13px; line-height: 1.7; color: #333; }
+        .email-fs-signature hr { border: none; border-top: 1px solid #e5e5e5; margin: 0 0 16px; }
+        .email-fs-sig-name { font-size: 14px; display: block; }
+        .email-fs-sig-company { color: #555; font-size: 12px; }
+        .email-fs-sig-title { color: #777; font-size: 12px; }
+        .email-fs-sig-url { margin-top: 6px; font-size: 11px; color: #aaa; word-break: break-all; }
+        .email-fs-footer {
+          flex-shrink: 0;
+          padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
+          border-top: 1px solid #e5e5e5; background: #fff;
         }
         .sheet-title {
           font-size: 13px; font-family: 'DM Mono', monospace;

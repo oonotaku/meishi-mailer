@@ -1,5 +1,6 @@
 import { supabaseAdmin } from '../../lib/supabaseAdmin'
 import { sendEmail } from '../../lib/sendEmail'
+import { getSignatureParts } from '../../lib/emailSignature'
 
 function escapeHtml(str) {
   if (!str) return ''
@@ -65,16 +66,14 @@ export default async function handler(req, res) {
     .eq('user_id', user.id)
     .order('order_index', { ascending: true })
     .limit(1)
-  const primaryAffil = affiliations?.[0]
-
-  const profileUrl = `${process.env.NEXT_PUBLIC_SITE_URL}/p/${user.id}`
+  const sig = getSignatureParts({ name: profile?.name, primaryAffil: affiliations?.[0], userId: user.id })
 
   try {
     await sendEmail(profile, {
       to,
       subject,
       text: body,
-      html: buildHtmlEmail(body, profile.name || '', primaryAffil?.company_name || '', primaryAffil?.title || '', profileUrl),
+      html: buildHtmlEmail(body, sig.name, sig.company, sig.title, sig.profileUrl),
       cc: cc?.length ? cc : undefined,
       bcc: bcc?.length ? bcc : undefined,
     })

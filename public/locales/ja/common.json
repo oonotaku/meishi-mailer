@@ -195,7 +195,14 @@
     "detect_failed": "SNSを検出できませんでした。手動で入力してください。",
     "detected_title": "検出されました",
     "detect_confirm": "追加する",
-    "detecting": "SNSを検出中..."
+    "detecting": "SNSを検出中...",
+    "fullscreen": "全画面",
+    "fullscreen_preview": "メールプレビュー",
+    "preview": "プレビュー",
+    "fullscreen_back": "← 戻る",
+    "add_cc_bcc": "＋ CC/BCC を追加",
+    "to_label": "宛先",
+    "send_now": "送信"
   },
   "team": {
     "page_title": "チーム管理 — Koryu",
