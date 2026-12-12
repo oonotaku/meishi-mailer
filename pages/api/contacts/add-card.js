@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../../../lib/supabaseAdmin'
+import { CARD_FIELDS, cardFromContact } from '../../../lib/contactFields'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end()
@@ -14,14 +15,16 @@ export default async function handler(req, res) {
 
   const { data: existing, error: fetchErr } = await supabaseAdmin
     .from('contacts')
-    .select('owner_id, cards, card_image_urls')
+    .select(`owner_id, cards, card_image_urls, ${CARD_FIELDS.join(', ')}`)
     .eq('id', contact_id)
     .single()
 
   if (fetchErr || !existing) return res.status(404).json({ error: 'Not found' })
   if (existing.owner_id !== user.id) return res.status(403).json({ error: 'Forbidden' })
 
-  const updatedCards = [...(existing.cards || []), card]
+  // cards が空のまま追記すると、新しい名刺が主カード（cards[0]）になり元の情報が隠れるため、先に1枚目を作る
+  const currentCards = existing.cards?.length ? existing.cards : [cardFromContact(existing)]
+  const updatedCards = [...currentCards, card]
   const updatedImageUrls = image_url
     ? [...(existing.card_image_urls || []), image_url]
     : (existing.card_image_urls || [])

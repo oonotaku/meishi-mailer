@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../../../lib/supabaseAdmin'
+import { stripPersonalInfo } from '../../../lib/contactFields'
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).end()
@@ -33,6 +34,14 @@ export default async function handler(req, res) {
     .or(`name.ilike.${pattern},email.ilike.${pattern},company.ilike.${pattern}`)
     .order('created_at', { ascending: false })
 
+  // 人物メモは自分用情報なので、自分のコンタクトだけを対象にする
+  const { data: memoMatches } = await supabaseAdmin
+    .from('contacts')
+    .select('*')
+    .eq('owner_id', user.id)
+    .ilike('personal_memo', pattern)
+    .order('created_at', { ascending: false })
+
   // encounters の event_name で検索 → 該当 contact_id を取得
   const { data: encounterRows } = await supabaseAdmin
     .from('encounters')
@@ -54,7 +63,7 @@ export default async function handler(req, res) {
   // id で重複除去してマージ
   const seen = new Set()
   const merged = []
-  for (const c of [...(directMatches || []), ...encounterContacts]) {
+  for (const c of [...(directMatches || []), ...(memoMatches || []), ...encounterContacts]) {
     if (!seen.has(c.id)) {
       seen.add(c.id)
       merged.push(c)
@@ -73,7 +82,7 @@ export default async function handler(req, res) {
   }
 
   const contacts = merged.map(c => ({
-    ...c,
+    ...(c.owner_id === user.id ? c : stripPersonalInfo(c)),
     organization_name: orgNameMap[c.organization_id] || null,
   }))
 

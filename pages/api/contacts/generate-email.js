@@ -15,7 +15,7 @@ export default async function handler(req, res) {
 
   const [{ data: contact, error: contErr }, { data: encounters }, { data: profile }, { data: affiliations }] =
     await Promise.all([
-      supabaseAdmin.from('contacts').select('name, company, title, email, owner_id').eq('id', contact_id).single(),
+      supabaseAdmin.from('contacts').select('name, company, title, email, owner_id, personal_memo').eq('id', contact_id).single(),
       supabaseAdmin.from('encounters').select('met_at, event_name, memo').eq('contact_id', contact_id).order('met_at', { ascending: false }).limit(5),
       supabaseAdmin.from('profiles').select('name').eq('id', user.id).single(),
       supabaseAdmin.from('profile_affiliations').select('company_name').eq('user_id', user.id).order('order_index', { ascending: true }).limit(1),
@@ -43,6 +43,7 @@ export default async function handler(req, res) {
 宛先: ${contactName}様（${contactCompany} ${contactTitle}）
 シチュエーション: ${situation}
 メモ: ${memo || 'なし'}
+人物メモ（送信者だけが見る内部メモ）: ${contact.personal_memo || 'なし'}
 過去の交流履歴:
 ${encounterHistory}
 
@@ -50,6 +51,7 @@ ${encounterHistory}
 - 件名と本文を生成
 - 100〜150文字程度の簡潔な本文
 - 署名は含めない
+- 人物メモは話題選びや文面のトーンの参考にとどめ、相手への評価など本人に見せるべきでない内容やメモの存在には触れない
 - JSON形式で返す: { "subject": "...", "body": "..." }`
 
   try {

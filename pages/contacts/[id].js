@@ -6,6 +6,8 @@ import { supabase } from '../../lib/supabase'
 import { useRequireAuth } from '../../lib/useRequireAuth'
 import { SNS_CONFIG } from '../../lib/snsConfig'
 import TagSuggestions from '../../components/TagSuggestions'
+import ContactEditSheet from '../../components/ContactEditSheet'
+import { EXTRA_FIELDS } from '../../lib/contactFields'
 import i18nConfig from '../../next-i18next.config'
 import { buildProfileUrl, getSignatureParts } from '../../lib/emailSignature'
 
@@ -285,6 +287,11 @@ export default function ContactDetail() {
   // 複数名刺の表示切替
   const [activeCardIdx, setActiveCardIdx] = useState(0)
 
+  // コンタクト編集
+  const [showEditSheet, setShowEditSheet] = useState(false)
+  const [toast, setToast] = useState(null)
+  const toastTimerRef = useRef(null)
+
   // Screenshot SNS detection
   const [detecting, setDetecting] = useState(false)
   const [detectedSns, setDetectedSns] = useState(null)
@@ -389,10 +396,15 @@ export default function ContactDetail() {
   }, [id])
 
   useEffect(() => {
+    // 編集・再スキャンでメールが変わった場合に、前のアドレスの検出結果を残さない
+    setMeishiProfile(null)
     if (!contact?.email) return
+    let cancelled = false
     fetch(`/api/profile/find-by-email?email=${encodeURIComponent(contact.email)}`)
       .then(r => r.ok ? r.json() : null)
-      .then(data => { if (data?.user_id) setMeishiProfile(data) })
+      .then(data => { if (!cancelled && data?.user_id) setMeishiProfile(data) })
+      .catch(() => {})
+    return () => { cancelled = true }
   }, [contact?.email])
 
   function switchLocale() {
@@ -657,14 +669,22 @@ export default function ContactDetail() {
     finally { setAddSnsSaving(false) }
   }
 
+  // 手動編集した値が上書きされるため、1枚だけの場合も確認シートを経由する
   function handleCardSelectorOpen() {
-    const cards = contact?.cards || []
-    if (cards.length <= 1) {
-      rescanInputRef.current?.click()
-    } else {
-      setSelectedRescanIdx(0)
-      setShowCardSelector(true)
-    }
+    setSelectedRescanIdx(0)
+    setShowCardSelector(true)
+  }
+
+  function showToast(msg) {
+    clearTimeout(toastTimerRef.current)
+    setToast(msg)
+    toastTimerRef.current = setTimeout(() => setToast(null), 3000)
+  }
+
+  function handleEditSaved(updated) {
+    setContact(prev => ({ ...prev, ...updated }))
+    setShowEditSheet(false)
+    showToast(t('contact.edit_saved'))
   }
 
   async function handleRescan(e) {
@@ -996,7 +1016,7 @@ export default function ContactDetail() {
   // ── シート / 全画面プレビュー表示中は背景（body）のスクロールをロック ──
   // iOS Safari は body の overflow:hidden だけでは止まらないため position:fixed で固定し、閉じたら位置を復元する
   const anySheetOpen = !!(
-    showCardSelector || pendingAddCard || showDeleteContactModal ||
+    showEditSheet || showCardSelector || pendingAddCard || showDeleteContactModal ||
     deleteCardConfirmIdx !== null || showMergeModal || emailStep || emailFullscreen
   )
   useEffect(() => {
@@ -1068,13 +1088,15 @@ export default function ContactDetail() {
   const isMainCard = activeCardIdx === 0
   const activeCard = cards[activeCardIdx] || null
   // メインカード（0枚目）はmeishiProfileライブデータを優先。追加カードはカード自身のデータを使う
+  // 追加カードで項目が空なら空のまま表示する（別会社であるメインカードの値を混ぜない）
+  const subCardValue = (key) => activeCard?.[key] || ''
   const displayName    = isMainCard ? (meishiProfile?.name    || activeCard?.name    || contact?.name    || '') : (activeCard?.name    || contact?.name    || '')
-  const displayCompany = isMainCard ? (meishiProfile?.company || activeCard?.company || contact?.company || '') : (activeCard?.company || contact?.company || '')
-  const displayTitle   = isMainCard ? (meishiProfile?.title   || activeCard?.title   || contact?.title   || '') : (activeCard?.title   || contact?.title   || '')
-  const displayDept    = activeCard?.department  || contact?.department || ''
-  const displayEmail   = isMainCard ? (meishiProfile?.email   || activeCard?.email   || contact?.email   || '') : (activeCard?.email   || contact?.email   || '')
-  const displayPhone   = isMainCard ? (meishiProfile?.phone   || activeCard?.phone   || contact?.phone   || '') : (activeCard?.phone   || contact?.phone   || '')
-  const displayWebsite = isMainCard ? (meishiProfile?.website || activeCard?.website || contact?.website || '') : (activeCard?.website || contact?.website || '')
+  const displayCompany = isMainCard ? (meishiProfile?.company || activeCard?.company || contact?.company || '') : subCardValue('company')
+  const displayTitle   = isMainCard ? (meishiProfile?.title   || activeCard?.title   || contact?.title   || '') : subCardValue('title')
+  const displayDept    = isMainCard ? (activeCard?.department || contact?.department || '') : subCardValue('department')
+  const displayEmail   = isMainCard ? (meishiProfile?.email   || activeCard?.email   || contact?.email   || '') : subCardValue('email')
+  const displayPhone   = isMainCard ? (meishiProfile?.phone   || activeCard?.phone   || contact?.phone   || '') : subCardValue('phone')
+  const displayWebsite = isMainCard ? (meishiProfile?.website || activeCard?.website || contact?.website || '') : subCardValue('website')
   const displayAvatar  = isMainCard ? (meishiProfile?.avatar_url || null) : null
 
   function linkifyMemo(text) {
@@ -1094,6 +1116,12 @@ export default function ContactDetail() {
         </a>
       ) : part
     )
+  }
+
+  // YYYY-MM-DD はタイムゾーンで日付がずれないようローカル日付として扱う
+  const formatBirthday = (ymd) => {
+    const [y, m, d] = ymd.split('-').map(Number)
+    return new Date(y, m - 1, d).toLocaleDateString(i18n.language === 'ja' ? 'ja-JP' : 'en-US', { year: 'numeric', month: 'long', day: 'numeric' })
   }
 
   const formatDate = (iso) => {
@@ -1152,12 +1180,31 @@ export default function ContactDetail() {
           </div>
         )}
 
+        {toast && <div className="toast" role="status">{toast}</div>}
+
+        {/* ── コンタクト編集シート ── */}
+        {showEditSheet && (
+          <ContactEditSheet
+            contact={contact}
+            cardIndex={activeCardIdx}
+            cardValues={{
+              name: displayName, company: displayCompany, department: displayDept, title: displayTitle,
+              email: displayEmail, phone: displayPhone, website: displayWebsite,
+            }}
+            multiCard={cards.length > 1}
+            readOnlyCard={!!meishiProfile && isMainCard}
+            onClose={() => setShowEditSheet(false)}
+            onSaved={handleEditSaved}
+          />
+        )}
+
         {/* ── カード選択シート（再スキャン用）── */}
         {showCardSelector && (
           <div className="sheet-overlay" onClick={() => setShowCardSelector(false)}>
             <div className="sheet-box" onClick={e => e.stopPropagation()}>
-              <div className="sheet-title">{i18n.language === 'ja' ? 'どの名刺を更新しますか？' : 'Which card do you want to update?'}</div>
-              {(contact.cards || []).map((c, i) => (
+              <div className="sheet-title">{cards.length > 1 ? (i18n.language === 'ja' ? 'どの名刺を更新しますか？' : 'Which card do you want to update?') : t('contact.rescan_card')}</div>
+              <div className="overwrite-note">{t('contact.rescan_overwrite_note')}</div>
+              {cards.length > 1 && cards.map((c, i) => (
                 <button
                   key={i}
                   className={`sheet-card-btn ${selectedRescanIdx === i ? 'selected' : ''}`}
@@ -1226,13 +1273,14 @@ export default function ContactDetail() {
                   </button>
                 )}
 
-                {addCardChoice === 'update' && (
+                {addCardChoice === 'update' && (<>
+                  <div className="overwrite-note">{t('contact.rescan_overwrite_note')}</div>
                   <button className="ctx-save-btn" disabled={updatingCard} onClick={() => confirmUpdateCard(conflictIdx)}>
                     {updatingCard
                       ? (i18n.language === 'ja' ? '更新中…' : 'Updating…')
                       : (i18n.language === 'ja' ? '既存の名刺を更新する' : 'Update existing card')}
                   </button>
-                )}
+                </>)}
 
                 <button className="ghost-btn" style={{ marginTop: 8 }} disabled={updatingCard} onClick={() => { setPendingAddCard(null); setAddCardChoice(null) }}>
                   {i18n.language === 'ja' ? 'キャンセル' : 'Cancel'}
@@ -1437,6 +1485,10 @@ export default function ContactDetail() {
           {/* ── 名刺操作ボタン ── */}
           {isOwner && (
             <div className="rescan-row">
+              <button className="add-card-btn" onClick={() => setShowEditSheet(true)}>
+                ✎ {t('contact.edit')}
+              </button>
+
               {/* 再スキャン — 複数カードがある場合はカード選択シートを経由 */}
               <button
                 className="rescan-btn"
@@ -2124,6 +2176,24 @@ export default function ContactDetail() {
             )
           })()}
 
+          {/* ── 自分用情報（人物メモ・追加情報）── */}
+          {isOwner && (contact.personal_memo || EXTRA_FIELDS.some(k => contact.extra?.[k])) && (
+            <div className="section">
+              <div className="section-hd">
+                <span className="section-label">{t('contact.personal_section')}</span>
+              </div>
+              {contact.personal_memo && <div className="personal-memo">{contact.personal_memo}</div>}
+              {EXTRA_FIELDS.filter(k => contact.extra?.[k]).map(k => (
+                <div key={k} className="personal-row">
+                  <span className="personal-key">{t(`contact.field_${k}`)}</span>
+                  {k === 'mobile'
+                    ? <a className="personal-val" href={`tel:${contact.extra[k]}`}>{contact.extra[k]}</a>
+                    : <span className="personal-val">{k === 'birthday' ? formatBirthday(contact.extra[k]) : contact.extra[k]}</span>}
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* ── 交流履歴 ── */}
           <div className="section">
             <div className="section-hd">
@@ -2464,6 +2534,26 @@ export default function ContactDetail() {
           margin: 0 -20px; padding: 12px 20px calc(16px + env(safe-area-inset-bottom));
           background: #12121a; border-top: 1px solid #2a2a3a;
           display: flex; flex-direction: column; gap: 8px;
+        }
+
+        .overwrite-note {
+          background: #0d1f15; border: 1px solid #1a3525; border-radius: 8px;
+          padding: 10px 12px; font-size: 12px; line-height: 1.6; color: #a8c4b2;
+        }
+        .personal-memo {
+          font-size: 14px; line-height: 1.7; color: #c0bfbb;
+          white-space: pre-wrap; word-break: break-word; margin-bottom: 8px;
+        }
+        .personal-row { display: flex; gap: 12px; font-size: 13px; line-height: 1.7; }
+        .personal-key { color: #5a5650; min-width: 64px; flex-shrink: 0; }
+        .personal-val { color: #c0bfbb; word-break: break-word; }
+        a.personal-val { color: #7b9e87; }
+        .toast {
+          position: fixed; left: 50%; transform: translateX(-50%);
+          bottom: calc(env(safe-area-inset-bottom) + 80px); z-index: 200;
+          max-width: min(430px, calc(100vw - 32px)); padding: 12px 18px;
+          background: #1a3525; color: #d8efe0; border: 1px solid #3d6b50; border-radius: 12px;
+          font-size: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.4);
         }
 
         /* メール全画面プレビュー */

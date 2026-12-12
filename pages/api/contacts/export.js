@@ -30,7 +30,7 @@ export default async function handler(req, res) {
   // 登録日（created_at）は JST 基準で判定
   let q = supabaseAdmin
     .from('contacts')
-    .select('id, name, company, department, title, email, phone, website, event_name, met_at, location, temperature, memo, tags, created_at')
+    .select('id, name, company, department, title, email, phone, website, event_name, met_at, location, temperature, memo, personal_memo, extra, tags, created_at')
     .eq('owner_id', user.id)
   if (from) q = q.gte('created_at', `${from}T00:00:00+09:00`)
   if (to) q = q.lt('created_at', `${nextDate(to)}T00:00:00+09:00`)
@@ -60,15 +60,24 @@ export default async function handler(req, res) {
     { header: '場所/日付メモ', key: 'location', width: 16 },
     { header: '温度感', key: 'temperature', width: 10 },
     { header: 'メモ', key: 'memo', width: 34 },
+    { header: '人物メモ', key: 'personal_memo', width: 34 },
+    { header: '携帯電話', key: 'mobile', width: 16 },
+    { header: '住所', key: 'address', width: 30 },
+    { header: '紹介者', key: 'referrer', width: 16 },
+    { header: '誕生日', key: 'birthday', width: 12 },
     { header: 'タグ', key: 'tags_str', width: 22 },
     { header: '登録日時', key: 'created_at', width: 18 },
   ]
   sheet.getRow(1).font = { bold: true }
   sheet.getRow(1).alignment = { vertical: 'middle' }
 
-  for (const { id, ...c } of contacts) {
+  for (const { id, extra, ...c } of contacts) {
     sheet.addRow({
       ...c,
+      mobile: extra?.mobile,
+      address: extra?.address,
+      referrer: extra?.referrer,
+      birthday: extra?.birthday,
       tags_str: (c.tags || []).join(', '),
     })
   }

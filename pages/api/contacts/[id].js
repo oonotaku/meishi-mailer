@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../../../lib/supabaseAdmin'
+import { stripPersonalInfo } from '../../../lib/contactFields'
 
 function extractStoragePath(url) {
   const marker = '/object/public/cards/'
@@ -48,7 +49,7 @@ export default async function handler(req, res) {
 
   res.json({
     data: {
-      ...contact,
+      ...(isOwner ? contact : stripPersonalInfo(contact)),
       card_signed_urls: signedUrls,
     },
   })

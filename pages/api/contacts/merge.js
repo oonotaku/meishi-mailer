@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../../../lib/supabaseAdmin'
+import { cardFromContact } from '../../../lib/contactFields'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end()
@@ -25,7 +26,8 @@ export default async function handler(req, res) {
   }
 
   const mergedCards = [
-    ...(Array.isArray(keepContact.cards) ? keepContact.cards : []),
+    // 残す側に名刺がない場合も、cards[0] がトップレベルの値と一致するよう先頭に補う
+    ...(keepContact.cards?.length ? keepContact.cards : [cardFromContact(keepContact)]),
     ...(Array.isArray(mergeContact.cards) ? mergeContact.cards : []),
   ]
   const mergedImageUrls = [
@@ -45,6 +47,9 @@ export default async function handler(req, res) {
   const fill = (keepVal, mergeVal) =>
     (keepVal === null || keepVal === undefined || keepVal === '') ? (mergeVal ?? keepVal) : keepVal
 
+  // 人物メモは手書きの情報なので、両方にある場合は捨てずに連結する
+  const mergedPersonalMemo = [...new Set([keepContact.personal_memo, mergeContact.personal_memo].filter(Boolean))].join('\n\n') || null
+
   const keep = keepContact
   const merge = mergeContact
 
@@ -63,6 +68,8 @@ export default async function handler(req, res) {
       phone:          fill(keep.phone,          merge.phone),
       website:        fill(keep.website,        merge.website),
       memo:           fill(keep.memo,           merge.memo),
+      personal_memo:  mergedPersonalMemo,
+      extra:          { ...(merge.extra || {}), ...(keep.extra || {}) },
       temperature:    fill(keep.temperature,    merge.temperature),
       koryu_user_id:  fill(keep.koryu_user_id,  merge.koryu_user_id),
     })

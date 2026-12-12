@@ -415,19 +415,37 @@ export default function Home() {
     }
   }
 
+  // CONFIRM画面での編集。contact（表示中）と cards[] の該当カードを同時に更新し、保存後の食い違いを防ぐ
+  function editContactField(field, value) {
+    const prevName = contact?.name
+    setContact({ ...contact, [field]: value })
+    setCards(prev => prev.map((c, i) => {
+      // 名前は同一人物なら全カード共通なので、同じ名前だったカードもまとめて直す
+      const isTarget = i === selectedCardIndex || (field === 'name' && (c.name || '') === (prevName || ''))
+      return isTarget ? { ...c, [field]: value } : c
+    }))
+  }
+
   async function saveContact(card_image_urls, mail_sent_at) {
+    // トップレベルの項目は必ず主カード（cards[0]）と一致させる（CONFIRMで2枚目のタブを開いていても）
+    // メールが読み取れず手入力された場合は、表示中のカードに補う
+    const typedEmail = manualEmail.trim()
+    const finalCards = cards.map((c, i) => (
+      i === selectedCardIndex && !c.email && typedEmail ? { ...c, email: typedEmail } : c
+    ))
+    const main = finalCards[0] || contact
     const { data: { session } } = await supabase.auth.getSession()
     const r = await fetch('/api/contacts/save', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
       body: JSON.stringify({
-        name: contact?.name || null,
-        company: contact?.company || null,
-        department: contact?.department || null,
-        title: contact?.title || null,
-        email: contact?.email || null,
-        phone: contact?.phone || null,
-        website: contact?.website || null,
+        name: main?.name || null,
+        company: main?.company || null,
+        department: main?.department || null,
+        title: main?.title || null,
+        email: main?.email || null,
+        phone: main?.phone || null,
+        website: main?.website || null,
         card_image_urls,
         subject,
         body,
@@ -437,8 +455,8 @@ export default function Home() {
         met_at: new Date().toISOString().slice(0, 10),
         temperature,
         memo: memo || null,
-        extracted_sns: contact?.sns || null,
-        cards: cards || [],
+        extracted_sns: main?.sns || null,
+        cards: finalCards,
         koryu_user_id: meishiUser?.user_id ?? null,
         tags: sessionTags,
       }),
@@ -1567,19 +1585,19 @@ export default function Home() {
                 <input
                   className="confirm-edit-name"
                   value={contact?.name || ''}
-                  onChange={e => setContact({ ...contact, name: e.target.value })}
+                  onChange={e => editContactField('name', e.target.value)}
                   placeholder={i18n.language === 'en' ? 'Name' : '名前'}
                 />
                 <input
                   className="confirm-edit-meta"
                   value={contact?.company || ''}
-                  onChange={e => setContact({ ...contact, company: e.target.value })}
+                  onChange={e => editContactField('company', e.target.value)}
                   placeholder={i18n.language === 'en' ? 'Company' : '会社名'}
                 />
                 <input
                   className="confirm-edit-meta"
                   value={contact?.title || ''}
-                  onChange={e => setContact({ ...contact, title: e.target.value })}
+                  onChange={e => editContactField('title', e.target.value)}
                   placeholder={i18n.language === 'en' ? 'Title' : '役職'}
                 />
               </div>
