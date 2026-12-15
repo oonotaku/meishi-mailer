@@ -2,6 +2,7 @@ import { buildProfileUrl } from '../../lib/emailSignature'
 import Anthropic from '@anthropic-ai/sdk'
 import { supabaseAdmin } from '../../lib/supabaseAdmin'
 import { SNS_CONFIG } from '../../lib/snsConfig'
+import { safeUrl } from '../../lib/safeUrl'
 
 export const config = { api: { bodyParser: { sizeLimit: '10mb' } } }
 
@@ -171,7 +172,7 @@ ${qrContext}`
       matched_sns.push({
         platform,
         label: cfg.label,
-        card_url: buildSnsUrl(platform, cardValue, cfg),
+        card_url: safeUrl(buildSnsUrl(platform, cardValue, cfg)),
         color: cfg.color,
         icon: cfg.icon || null,
       })

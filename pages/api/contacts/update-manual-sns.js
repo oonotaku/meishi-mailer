@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../../../lib/supabaseAdmin'
+import { isUnsafeUrl } from '../../../lib/safeUrl'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end()
@@ -28,6 +29,7 @@ export default async function handler(req, res) {
     delete updated[platform]
   } else {
     if (!value) return res.status(400).json({ error: 'value required' })
+    if (isUnsafeUrl(value)) return res.status(400).json({ error: 'URLが正しくありません' })
     updated[platform] = value
   }
 

@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../../../lib/supabaseAdmin'
+import { validateBlocks } from '../../../lib/profileBlocks'
 
 export default async function handler(req, res) {
   if (req.method === 'GET') {
@@ -22,8 +23,9 @@ export default async function handler(req, res) {
     const { data: { user }, error: authError } = await supabaseAdmin.auth.getUser(token)
     if (authError || !user) return res.status(401).json({ error: '認証が必要です' })
 
-    const { blocks } = req.body
-    if (!Array.isArray(blocks)) return res.status(400).json({ error: 'blocks が必要です' })
+    // 削除より先に検証する（不正な入力で既存ブロックを消さないため）
+    const { blocks, error: validationError } = validateBlocks(req.body?.blocks)
+    if (validationError) return res.status(400).json({ error: validationError })
 
     await supabaseAdmin.from('profile_blocks').delete().eq('user_id', user.id)
 
@@ -31,8 +33,8 @@ export default async function handler(req, res) {
       const rows = blocks.map((b, i) => ({
         user_id: user.id,
         type: b.type,
-        size: b.size || 'M',
-        content: b.content || {},
+        size: b.size,
+        content: b.content,
         order_index: i,
       }))
       const { error: insertError } = await supabaseAdmin.from('profile_blocks').insert(rows)

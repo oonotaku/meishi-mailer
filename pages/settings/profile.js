@@ -854,11 +854,12 @@ export default function ProfileSettings() {
             show_phone: a.show_phone ?? false, show_website: a.show_website ?? true, show_email: a.show_email ?? false,
           }))
         const merged = [newEntry, ...rest].slice(0, 5)
-        await fetch('/api/profile/affiliations', {
+        const affilRes = await fetch('/api/profile/affiliations', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({ affiliations: merged }),
         })
+        if (!affilRes.ok) throw new Error((await affilRes.json()).error)
         setAffiliations(merged.map((a, i) => ({ ...a, id: `scanned-${i}` })))
       }
 
@@ -878,11 +879,12 @@ export default function ProfileSettings() {
           const val = next[f.key]?.trim() || ''
           snsPayload[f.key] = (f.inputMode === 'username' && f.baseUrl && val) ? f.baseUrl + val : val
         })
-        await fetch('/api/profile/update-sns', {
+        const snsRes = await fetch('/api/profile/update-sns', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify(snsPayload),
         })
+        if (!snsRes.ok) throw new Error((await snsRes.json()).error)
         setSnsValues(next)
       }
 

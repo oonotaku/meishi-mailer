@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../../../lib/supabaseAdmin'
+import { safeUrl } from '../../../lib/safeUrl'
 
 export default async function handler(req, res) {
   const token = req.headers.authorization?.replace('Bearer ', '')
@@ -18,9 +19,12 @@ export default async function handler(req, res) {
   }
 
   if (req.method === 'POST') {
-    const { affiliations } = req.body
-    if (!Array.isArray(affiliations)) return res.status(400).json({ error: '無効なデータです' })
-    if (affiliations.length > 5) return res.status(400).json({ error: '所属は最大5件までです' })
+    const input = req.body?.affiliations
+    if (!Array.isArray(input)) return res.status(400).json({ error: '無効なデータです' })
+    if (input.length > 5) return res.status(400).json({ error: '所属は最大5件までです' })
+    const badIndex = input.findIndex(a => a.website && !safeUrl(a.website))
+    if (badIndex !== -1) return res.status(400).json({ error: `${badIndex + 1}件目の所属のウェブサイトURLが正しくありません` })
+    const affiliations = input.map(a => ({ ...a, website: safeUrl(a.website) }))
 
     const { error: deleteError } = await supabaseAdmin
       .from('profile_affiliations')

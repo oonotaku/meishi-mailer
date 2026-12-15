@@ -10,6 +10,7 @@ import ContactEditSheet from '../../components/ContactEditSheet'
 import { EXTRA_FIELDS } from '../../lib/contactFields'
 import i18nConfig from '../../next-i18next.config'
 import { buildProfileUrl, getSignatureParts } from '../../lib/emailSignature'
+import { safeUrl } from '../../lib/safeUrl'
 
 // SSR では useLayoutEffect が警告を出すためクライアントのみで使う
 const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
@@ -81,8 +82,10 @@ function MiniBlock({ block, theme }) {
   }
 
   if (block.type === 'link') {
+    const href = safeUrl(block.content?.url)
+    if (!href) return null
     return (
-      <a href={block.content?.url} target="_blank" rel="noopener noreferrer"
+      <a href={href} target="_blank" rel="noopener noreferrer"
         style={{ ...baseStyle, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', padding: 14, textDecoration: 'none', gap: 4, border: `1px solid ${theme.text}15` }}>
         <span style={{ position: 'absolute', top: 10, right: 12, color: theme.text, opacity: 0.35, fontSize: 13 }}>↗</span>
         <div style={{ fontSize: 13, fontWeight: 700, color: theme.text }}>{block.content?.title || block.content?.url}</div>
@@ -117,7 +120,7 @@ function MiniBlock({ block, theme }) {
 // Build a clickable URL from an extracted SNS value
 function buildSnsUrl(platform, value) {
   if (!value) return null
-  if (value.startsWith('http')) return value
+  if (value.startsWith('http')) return safeUrl(value)
   const cleaned = value.replace(/^@/, '')
   const bases = {
     instagram: 'https://instagram.com/',
@@ -133,7 +136,7 @@ function buildSnsUrl(platform, value) {
     pinterest: 'https://pinterest.com/',
     vercel: 'https://vercel.com/',
   }
-  return bases[platform] ? bases[platform] + cleaned : value
+  return safeUrl(bases[platform] ? bases[platform] + cleaned : value)
 }
 
 const SNS_HINTS = {
@@ -544,6 +547,8 @@ export default function ContactDetail() {
         setShowAddSnsForm(false)
         setAddSnsPlatform('')
         setAddSnsValue('')
+      } else {
+        alert(json.error)
       }
     } catch (e) { console.error(e) }
     finally { setAddSnsSaving(false) }
@@ -664,6 +669,8 @@ export default function ContactDetail() {
         setManualSns(json.manual_sns || {})
         setContact(prev => ({ ...prev, manual_sns: json.manual_sns }))
         setDetectedSns(null)
+      } else {
+        alert(json.error)
       }
     } catch (e) { console.error(e) }
     finally { setAddSnsSaving(false) }
@@ -1107,7 +1114,7 @@ export default function ContactDetail() {
       urlRegex.test(part) ? (
         <a
           key={i}
-          href={part}
+          href={safeUrl(part)}
           target="_blank"
           rel="noopener noreferrer"
           style={{ color: '#22c55e', wordBreak: 'break-all' }}
@@ -1546,19 +1553,19 @@ export default function ContactDetail() {
             )}
             <div className="info-contacts">
               {displayEmail && (
-                <a href={`mailto:${displayEmail}`} className="info-row">
+                <a href={safeUrl(`mailto:${displayEmail}`)} className="info-row">
                   <span className="info-icon">✉</span>
                   <span className="info-val mono">{displayEmail}</span>
                 </a>
               )}
               {displayPhone && (
-                <a href={`tel:${displayPhone}`} className="info-row">
+                <a href={safeUrl(`tel:${displayPhone}`)} className="info-row">
                   <span className="info-icon">☎</span>
                   <span className="info-val mono">{displayPhone}</span>
                 </a>
               )}
               {displayWebsite && (
-                <a href={displayWebsite.startsWith('http') ? displayWebsite : `https://${displayWebsite}`}
+                <a href={safeUrl(displayWebsite)}
                   target="_blank" rel="noopener noreferrer" className="info-row">
                   <span className="info-icon">🌐</span>
                   <span className="info-val mono">{displayWebsite.replace(/^https?:\/\//, '')}</span>
@@ -2187,7 +2194,7 @@ export default function ContactDetail() {
                 <div key={k} className="personal-row">
                   <span className="personal-key">{t(`contact.field_${k}`)}</span>
                   {k === 'mobile'
-                    ? <a className="personal-val" href={`tel:${contact.extra[k]}`}>{contact.extra[k]}</a>
+                    ? <a className="personal-val" href={safeUrl(`tel:${contact.extra[k]}`)}>{contact.extra[k]}</a>
                     : <span className="personal-val">{k === 'birthday' ? formatBirthday(contact.extra[k]) : contact.extra[k]}</span>}
                 </div>
               ))}

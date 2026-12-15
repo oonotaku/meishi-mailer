@@ -1,4 +1,6 @@
 import { supabaseAdmin } from '../../../lib/supabaseAdmin'
+import { SNS_CONFIG } from '../../../lib/snsConfig'
+import { isUnsafeUrl } from '../../../lib/safeUrl'
 
 const SNS_KEYS = [
   'sns_line', 'sns_whatsapp', 'sns_x', 'sns_instagram', 'sns_facebook',
@@ -19,6 +21,10 @@ export default async function handler(req, res) {
   const updates = {}
   for (const key of SNS_KEYS) {
     const val = req.body[key]
+    if (isUnsafeUrl(val)) {
+      const label = SNS_CONFIG.find(s => s.key === key)?.label || key
+      return res.status(400).json({ error: `${label}のURLが正しくありません` })
+    }
     updates[key] = (val && val.trim()) ? val.trim() : null
   }
 

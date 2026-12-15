@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import Head from 'next/head'
 import { supabaseAdmin } from '../../lib/supabaseAdmin'
 import { SNS_CONFIG } from '../../lib/snsConfig'
+import { safeUrl } from '../../lib/safeUrl'
 
 const THEMES = [
   { id: 'dark',     bg: '#0a0a0a', card: '#1a1a1a', accent: '#22c55e', text: '#ffffff' },
@@ -127,7 +128,8 @@ function TextBlock({ block, theme }) {
 }
 
 function LinkBlock({ block, theme }) {
-  if (!block.content?.url) return null
+  const href = safeUrl(block.content?.url)
+  if (!href) return null
   const displayUrl = block.content.url.replace(/^https?:\/\//, '').replace(/\/$/, '')
   const hasImage = !!block.content?.image_url
   const size = block.size || 'M'
@@ -144,7 +146,7 @@ function LinkBlock({ block, theme }) {
       overflow: 'hidden', wordBreak: 'break-word',
     })
     return (
-      <a href={block.content.url} target="_blank" rel="noopener noreferrer"
+      <a href={href} target="_blank" rel="noopener noreferrer"
         style={{ display: 'block', width: '100%', height: '100%', position: 'relative', overflow: 'hidden', textDecoration: 'none', background: theme.card }}>
         {hasImage && (
           <img src={block.content.image_url} alt=""
@@ -168,7 +170,7 @@ function LinkBlock({ block, theme }) {
 
   if (size === 'S') {
     return (
-      <a href={block.content.url} target="_blank" rel="noopener noreferrer"
+      <a href={href} target="_blank" rel="noopener noreferrer"
         style={{ display: 'flex', flexDirection: 'row', width: '100%', height: '100%', background: theme.card, border: '1px solid rgba(255,255,255,0.08)', textDecoration: 'none', overflow: 'hidden', position: 'relative', alignItems: 'center' }}>
         {hasImage && (
           <div style={{ width: 72, height: '100%', flexShrink: 0, overflow: 'hidden' }}>
@@ -187,7 +189,7 @@ function LinkBlock({ block, theme }) {
 
   if (size === 'L') {
     return (
-      <a href={block.content.url} target="_blank" rel="noopener noreferrer"
+      <a href={href} target="_blank" rel="noopener noreferrer"
         style={{ display: 'flex', flexDirection: 'row', width: '100%', height: '100%', background: theme.card, border: '1px solid rgba(255,255,255,0.08)', textDecoration: 'none', overflow: 'hidden', position: 'relative' }}>
         {hasImage && (
           <div style={{ width: 120, flexShrink: 0, overflow: 'hidden' }}>
@@ -214,7 +216,7 @@ function LinkBlock({ block, theme }) {
 
   if (size === 'XL') {
     return (
-      <a href={block.content.url} target="_blank" rel="noopener noreferrer"
+      <a href={href} target="_blank" rel="noopener noreferrer"
         style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', background: theme.card, border: '1px solid rgba(255,255,255,0.08)', textDecoration: 'none', overflow: 'hidden', position: 'relative' }}>
         {hasImage && (
           <div style={{ width: '100%', height: 140, overflow: 'hidden', flexShrink: 0 }}>
@@ -241,7 +243,7 @@ function LinkBlock({ block, theme }) {
 
   // M (default): thumbnail + title + description 2-line
   return (
-    <a href={block.content.url} target="_blank" rel="noopener noreferrer"
+    <a href={href} target="_blank" rel="noopener noreferrer"
       style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', background: theme.card, border: '1px solid rgba(255,255,255,0.08)', textDecoration: 'none', position: 'relative', transition: 'opacity .15s', overflow: 'hidden' }}>
       {hasImage && (
         <div style={{ width: '100%', height: 90, overflow: 'hidden', flexShrink: 0, borderRadius: '14px 14px 0 0' }}>
@@ -269,7 +271,7 @@ function LinkBlock({ block, theme }) {
 function SnsBlock({ block, profile }) {
   const platform = block.content?.platform
   const cfg = SNS_CONFIG.find(s => s.key === platform)
-  const url = profile[platform]
+  const url = cfg ? getSnsHref(cfg, profile[platform]) : null
   const size = block.size || 'M'
   if (!cfg || !url) return null
 
@@ -528,7 +530,7 @@ function AffiliationBlock({ block, theme }) {
         </div>
         <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 3, maxWidth: 160 }}>
           {website && (
-            <a href={website} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11, color: theme.accent, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: 'none' }}>
+            <a href={safeUrl(website)} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11, color: theme.accent, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: 'none' }}>
               🔗 {website.replace(/^https?:\/\//, '')}
             </a>
           )}
@@ -550,7 +552,7 @@ function AffiliationBlock({ block, theme }) {
         </div>
         {title && <div style={{ fontSize: 13, color: theme.text, opacity: 0.7, lineHeight: 1.5 }}>{title}</div>}
         {website && (
-          <a href={website} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: theme.accent, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block', textDecoration: 'none', marginTop: 6 }}>
+          <a href={safeUrl(website)} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: theme.accent, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block', textDecoration: 'none', marginTop: 6 }}>
             🔗 {website.replace(/^https?:\/\//, '')}
           </a>
         )}
@@ -568,7 +570,7 @@ function AffiliationBlock({ block, theme }) {
       </div>
       {title && <div style={{ fontSize: 12, color: theme.text, opacity: 0.6, lineHeight: 1.4 }}>{title}</div>}
       {website && (
-        <a href={website} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11, color: theme.accent, marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block', textDecoration: 'none' }}>
+        <a href={safeUrl(website)} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11, color: theme.accent, marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block', textDecoration: 'none' }}>
           🔗 {website.replace(/^https?:\/\//, '')}
         </a>
       )}
@@ -578,13 +580,13 @@ function AffiliationBlock({ block, theme }) {
 
 function getSnsHref(cfg, val) {
   if (!val) return null
-  if (cfg.key === 'sns_line') return val.startsWith('http') ? val : `https://line.me/ti/p/~${val}`
+  if (cfg.key === 'sns_line') return safeUrl(val.startsWith('http') ? val : `https://line.me/ti/p/~${val}`)
   if (cfg.key === 'sns_whatsapp') {
-    if (val.startsWith('http')) return val
+    if (val.startsWith('http')) return safeUrl(val)
     const digits = val.replace(/\D/g, '')
     return `https://wa.me/${digits}`
   }
-  return val
+  return safeUrl(val)
 }
 
 function ConnectBar({ snsItems, title, strings }) {
@@ -743,7 +745,7 @@ export default function PublicProfile({ profile, blocks, affiliations, showAsPro
                 {aff.title && <div style={{ fontSize: 12, color: theme.text, opacity: 0.6, marginTop: 2 }}>{aff.title}</div>}
                 <div style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 2 }}>
                   {aff.show_website && aff.website && (
-                    <a href={aff.website} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: theme.accent, textDecoration: 'none' }}>
+                    <a href={safeUrl(aff.website)} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: theme.accent, textDecoration: 'none' }}>
                       🔗 {aff.website.replace(/^https?:\/\//, '')}
                     </a>
                   )}
@@ -784,7 +786,7 @@ export default function PublicProfile({ profile, blocks, affiliations, showAsPro
                     {aff.title && <div style={{ fontSize: 12, color: theme.text, opacity: 0.5, marginTop: 2 }}>{aff.title}</div>}
                     <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 3 }}>
                       {aff.show_website && aff.website && (
-                        <a href={aff.website} target="_blank" rel="noopener noreferrer"
+                        <a href={safeUrl(aff.website)} target="_blank" rel="noopener noreferrer"
                           style={{ fontSize: 12, color: theme.accent, textDecoration: 'none' }}>
                           🔗 {aff.website.replace(/^https?:\/\//, '')}
                         </a>

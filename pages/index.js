@@ -8,6 +8,7 @@ import { useAuth } from '../lib/useAuth'
 import { SNS_CONFIG, PRESET_CATEGORIES } from '../lib/snsConfig'
 import { committedTokens, replaceLastToken } from '../lib/tagHistory'
 import { buildProfileUrl, stripProtocol } from '../lib/emailSignature'
+import { safeUrl } from '../lib/safeUrl'
 import TagSuggestions from '../components/TagSuggestions'
 
 const STEPS = { UPLOAD: 0, ANALYZING: 1, CONFIRM: 2, CONTEXT: 3, SENDING: 4, DONE: 5, ERROR: 6, DUPLICATE_EMAIL: 7, DUPLICATE_NAME: 8, USER_QR_SCAN: 'USER_QR_SCAN', USER_QR_CONFIRM: 'USER_QR_CONFIRM' }
@@ -1666,7 +1667,7 @@ export default function Home() {
                       key={s.platform}
                       className="sns-match-btn"
                       style={{ borderColor: s.color, color: s.color }}
-                      onClick={() => window.open(s.card_url, '_blank')}
+                      onClick={() => { const url = safeUrl(s.card_url); if (url) window.open(url, '_blank') }}
                     >
                       <span className="sns-match-icon-wrap">
                         {s.icon ? (
