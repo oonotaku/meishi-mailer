@@ -1,6 +1,16 @@
 import { supabaseAdmin } from '../../lib/supabaseAdmin'
 import { sendEmail } from '../../lib/sendEmail'
 import { getSignatureParts } from '../../lib/emailSignature'
+import { isValidEmail } from '../../lib/contactFields'
+
+const MAX_RECIPIENTS = 20
+
+// 宛先を配列にそろえて検証する。改行入りのアドレスはメールヘッダーの改ざんに使えるため、trim より先に弾く
+function parseRecipients(value) {
+  const list = (Array.isArray(value) ? value : [value]).filter(v => v !== undefined && v !== null && v !== '')
+  const ok = list.every(v => typeof v === 'string' && !/[\r\n]/.test(v) && isValidEmail(v.trim()))
+  return ok ? list.map(v => v.trim()) : null
+}
 
 function escapeHtml(str) {
   if (!str) return ''
@@ -47,8 +57,17 @@ export default async function handler(req, res) {
   const { data: { user }, error: authError } = await supabaseAdmin.auth.getUser(token)
   if (authError || !user) return res.status(401).json({ error: '認証が必要です' })
 
-  const { to, subject, body, selected_preset = 'business', contact_id, cc, bcc } = req.body
-  if (!to || !subject || !body) return res.status(400).json({ error: 'missing fields' })
+  const { to: rawTo, subject, body, contact_id, cc: rawCc, bcc: rawBcc } = req.body
+  if (!rawTo || !subject || !body) return res.status(400).json({ error: 'missing fields' })
+
+  const toList = parseRecipients(rawTo)
+  const cc = parseRecipients(rawCc)
+  const bcc = parseRecipients(rawBcc)
+  if (toList?.length !== 1 || !cc || !bcc) return res.status(400).json({ error: 'メールアドレスの形式が正しくありません' })
+  if (1 + cc.length + bcc.length > MAX_RECIPIENTS) {
+    return res.status(400).json({ error: `宛先は合計${MAX_RECIPIENTS}件までです` })
+  }
+  const to = toList[0]
 
   const { data: profile } = await supabaseAdmin
     .from('profiles')
@@ -80,16 +99,29 @@ export default async function handler(req, res) {
       subject,
       text: body,
       html: buildHtmlEmail(body, sig.name, sig.company, sig.title, sig.profileUrl),
-      cc: cc?.length ? cc : undefined,
-      bcc: bcc?.length ? bcc : undefined,
+      cc,
+      bcc,
     })
     if (contact_id) {
-      supabaseAdmin.from('encounters').insert({
-        contact_id,
-        met_at: new Date().toISOString(),
-        event_name: 'メール送信',
-        memo: subject || null,
-      }).then().catch(e => console.error('[send] encounter insert:', e))
+      // 記録は自分のコンタクトの場合だけ。メールは送信済みなので、記録できなくても成功として返す
+      try {
+        const { data: contact } = await supabaseAdmin
+          .from('contacts')
+          .select('owner_id')
+          .eq('id', contact_id)
+          .maybeSingle()
+        if (contact?.owner_id === user.id) {
+          const { error: encError } = await supabaseAdmin.from('encounters').insert({
+            contact_id,
+            met_at: new Date().toISOString(),
+            event_name: 'メール送信',
+            memo: subject || null,
+          })
+          if (encError) throw encError
+        }
+      } catch (e) {
+        console.error('[send] encounter insert:', e)
+      }
     }
     return res.json({ ok: true })
   } catch (e) {
