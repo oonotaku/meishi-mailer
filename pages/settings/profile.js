@@ -24,9 +24,9 @@ const TEXT_BG_PRESETS = ['#0a0a0a', '#ffffff', '#0f172a', '#1c1410', '#fff0f3', 
 function renderText(text) {
   if (!text) return null
   return (
-    <span dangerouslySetInnerHTML={{
-      __html: text.replace(/\n/g, '<br>').replace(/<br\s*\/?>/gi, '<br>')
-    }} />
+    <span style={{ whiteSpace: 'pre-wrap' }}>
+      {String(text).replace(/<br\s*\/?>/gi, '\n')}
+    </span>
   )
 }
 

@@ -36,12 +36,13 @@ function initials(name) {
   return name.split(/\s+/).map(w => w[0] || '').slice(0, 2).join('').toUpperCase() || '?'
 }
 
-function renderText(text) {
+// 1行省略（nowrap + ellipsis）の親の中では whiteSpace に 'pre' を渡す（pre-wrap だと折り返してしまうため）
+function renderText(text, whiteSpace = 'pre-wrap') {
   if (!text) return null
   return (
-    <span dangerouslySetInnerHTML={{
-      __html: text.replace(/\n/g, '<br>').replace(/<br\s*\/?>/gi, '<br>')
-    }} />
+    <span style={{ whiteSpace }}>
+      {String(text).replace(/<br\s*\/?>/gi, '\n')}
+    </span>
   )
 }
 
@@ -430,7 +431,7 @@ function ProfileCardBlock({ block, profile, theme }) {
         <Avatar sz={64} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 17, fontWeight: 800, color: theme.text, lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {renderText(profile.name) || '名前未設定'}
+            {renderText(profile.name, 'pre') || '名前未設定'}
           </div>
           {profile.bio && (
             <div style={{ fontSize: 12, color: theme.text, opacity: 0.6, marginTop: 6, lineHeight: 1.6, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
@@ -466,7 +467,7 @@ function ProfileCardBlock({ block, profile, theme }) {
       <Avatar sz={56} />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 18, fontWeight: 800, color: theme.text, lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          {renderText(profile.name) || '名前未設定'}
+          {renderText(profile.name, 'pre') || '名前未設定'}
         </div>
         {profile.bio && (
           <div style={{ fontSize: 12, color: theme.text, opacity: 0.6, marginTop: 5, lineHeight: 1.6, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
