@@ -1,4 +1,5 @@
 import { Html, Head, Main, NextScript } from 'next/document'
+import { GA_SNIPPET } from '../lib/gaSnippet'
 
 export default function Document() {
   return (
@@ -14,16 +15,7 @@ export default function Document() {
         <meta name="apple-mobile-web-app-title" content="Koryu" />
         {/* Google Analytics */}
         <script async src="https://www.googletagmanager.com/gtag/js?id=G-9W53T4FRK9" />
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `
-              window.dataLayer = window.dataLayer || [];
-              function gtag(){dataLayer.push(arguments);}
-              gtag('js', new Date());
-              gtag('config', 'G-9W53T4FRK9', { page_path: window.location.pathname });
-            `,
-          }}
-        />
+        <script dangerouslySetInnerHTML={{ __html: GA_SNIPPET }} />
       </Head>
       <body>
         <Main />
