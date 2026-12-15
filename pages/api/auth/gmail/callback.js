@@ -1,16 +1,36 @@
 import { supabaseAdmin } from '../../../../lib/supabaseAdmin'
 import { normalizeSiteUrl } from '../../../../lib/emailSignature'
+import { clearStateCookie, readStateCookie } from '../../../../lib/gmailOauthState'
 
 export default async function handler(req, res) {
-  const { code, state: token, error } = req.query
+  const { code, state, error, fwd } = req.query
   const siteUrl = normalizeSiteUrl(process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_BASE_URL)
 
-  if (error || !code || !token) {
+  if (error || !code || !state) {
     return res.redirect(`${siteUrl}/auth/gmail-done?status=error`)
   }
 
-  const { data: { user }, error: authError } = await supabaseAdmin.auth.getUser(token)
-  if (authError || !user) {
+  // 連携を開始したブラウザかどうかを cookie で確認する
+  const cookieState = readStateCookie(req)
+  if (!cookieState && !fwd) {
+    // Google に登録した callback のドメイン（NEXT_PUBLIC_BASE_URL）がアプリのドメインと異なると cookie が届かないため、
+    // 1回だけアプリ側ドメインの callback に転送する
+    const params = new URLSearchParams({ code, state, fwd: '1' })
+    return res.redirect(`${siteUrl}/api/auth/gmail/callback?${params}`)
+  }
+  clearStateCookie(res)
+  if (cookieState !== state) {
+    return res.redirect(`${siteUrl}/auth/gmail-done?status=error`)
+  }
+
+  // state は1回限り。取り出しと同時に削除する
+  const { data: oauthState, error: stateError } = await supabaseAdmin
+    .from('oauth_states')
+    .delete()
+    .eq('state', state)
+    .select('user_id, expires_at')
+    .maybeSingle()
+  if (stateError || !oauthState || new Date(oauthState.expires_at) <= new Date()) {
     return res.redirect(`${siteUrl}/auth/gmail-done?status=error`)
   }
 
@@ -53,7 +73,7 @@ export default async function handler(req, res) {
       gmail_email: userInfo.email,
       sender_email: userInfo.email,
     })
-    .eq('id', user.id)
+    .eq('id', oauthState.user_id)
 
   if (updateError) {
     return res.redirect(`${siteUrl}/auth/gmail-done?status=error`)

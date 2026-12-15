@@ -6,18 +6,8 @@ export default function GmailDone() {
 
   useEffect(() => {
     if (!router.isReady) return
-    const { status, email } = router.query
-    if (!status) return
-
-    if (window.opener && !window.opener.closed) {
-      window.opener.postMessage(
-        { type: 'gmail-oauth', status, email: email || '' },
-        '*'
-      )
-      window.close()
-    } else {
-      router.replace(`/settings/profile?gmail=${status}`)
-    }
+    const status = router.query.status === 'connected' ? 'connected' : 'error'
+    router.replace(`/settings/email?gmail=${status}`)
   }, [router.isReady, router.query])
 
   return (
