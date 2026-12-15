@@ -3,6 +3,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { supabaseAdmin } from '../../lib/supabaseAdmin'
 import { SNS_CONFIG } from '../../lib/snsConfig'
 import { safeUrl } from '../../lib/safeUrl'
+import { escapeLike } from '../../lib/contactFields'
 
 export const config = { api: { bodyParser: { sizeLimit: '10mb' } } }
 
@@ -117,7 +118,7 @@ ${qrContext}`
         .from('contacts')
         .select('id, name, company, met_at, event_name, location, created_at')
         .eq('owner_id', user.id)
-        .ilike('email', email)
+        .ilike('email', escapeLike(email))
         .order('met_at', { ascending: false, nullsFirst: false })
       if (existing?.length > 0) email_duplicates = [...email_duplicates, ...existing]
     }
@@ -140,7 +141,7 @@ ${qrContext}`
       const { data: profileMatch } = await supabaseAdmin
         .from('profiles')
         .select('id, name, avatar_url, username, plan')
-        .ilike('email', emails[0])
+        .ilike('email', escapeLike(emails[0]))
         .maybeSingle()
       if (profileMatch && profileMatch.id !== user.id) {
         meishi_user = {

@@ -6,13 +6,19 @@ const SNS_KEYS = ['sns_line','sns_whatsapp','sns_instagram','sns_x','sns_faceboo
 export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).end()
 
+  const token = req.headers.authorization?.replace('Bearer ', '')
+  if (!token) return res.status(401).json({ error: 'Unauthorized' })
+
+  const { data: { user }, error: authError } = await supabaseAdmin.auth.getUser(token)
+  if (authError || !user) return res.status(401).json({ error: 'Unauthorized' })
+
   const { email } = req.query
-  if (!email) return res.status(400).json({ error: 'email required' })
+  if (!email || typeof email !== 'string') return res.status(400).json({ error: 'email required' })
 
   const { data } = await supabaseAdmin
     .from('profiles')
     .select(`id, name, avatar_url, bio, profile_theme, username, plan, ${SNS_KEYS.join(', ')}`)
-    .ilike('email', email)
+    .eq('email', email.trim().toLowerCase()) // profiles.email は Supabase Auth が小文字化した値
     .maybeSingle()
 
   if (!data) return res.status(404).json({ error: 'not found' })

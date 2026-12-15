@@ -404,8 +404,11 @@ export default function ContactDetail() {
     setMeishiProfile(null)
     if (!contact?.email) return
     let cancelled = false
-    fetch(`/api/profile/find-by-email?email=${encodeURIComponent(contact.email)}`)
-      .then(r => r.ok ? r.json() : null)
+    supabase.auth.getSession()
+      .then(({ data: { session } }) => session && fetch(`/api/profile/find-by-email?email=${encodeURIComponent(contact.email)}`, {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      }))
+      .then(r => r?.ok ? r.json() : null)
       .then(data => { if (!cancelled && data?.user_id) setMeishiProfile(data) })
       .catch(() => {})
     return () => { cancelled = true }

@@ -1,6 +1,6 @@
 import { supabaseAdmin } from '../../../lib/supabaseAdmin'
 import {
-  CARD_FIELDS, EXTRA_FIELDS, PERSONAL_MEMO_MAX, FIELD_MAX, isValidEmail, isValidDate, cardFromContact,
+  CARD_FIELDS, EXTRA_FIELDS, PERSONAL_MEMO_MAX, FIELD_MAX, isValidEmail, isValidDate, cardFromContact, escapeLike,
 } from '../../../lib/contactFields'
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -74,7 +74,7 @@ export default async function handler(req, res) {
       const { data: matches } = await supabaseAdmin
         .from('profiles')
         .select('id')
-        .ilike('email', cardPatch.email.replace(/[\\%_]/g, '\\$&'))
+        .ilike('email', escapeLike(cardPatch.email))
         .limit(1)
       const matchId = matches?.[0]?.id
       if (matchId && matchId !== user.id) updateFields.koryu_user_id = matchId
