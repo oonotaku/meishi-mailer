@@ -4,6 +4,7 @@ import { useRouter } from 'next/router'
 import { useTranslation } from 'next-i18next/pages'
 import { serverSideTranslations } from 'next-i18next/pages/serverSideTranslations'
 import { supabase } from '../lib/supabase'
+import { uploadImage } from '../lib/uploadImage'
 import { useAuth } from '../lib/useAuth'
 import { SNS_CONFIG, PRESET_CATEGORIES } from '../lib/snsConfig'
 import { committedTokens, replaceLastToken } from '../lib/tagHistory'
@@ -370,23 +371,8 @@ export default function Home() {
   async function uploadImages(imageList, bucket) {
     const urls = []
     for (const img of imageList) {
-      try {
-        const byteString = atob(img.base64)
-        const ab = new ArrayBuffer(byteString.length)
-        const ia = new Uint8Array(ab)
-        for (let i = 0; i < byteString.length; i++) ia[i] = byteString.charCodeAt(i)
-        const blob = new Blob([ab], { type: 'image/jpeg' })
-        const fileName = `${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`
-        const { error } = await supabase.storage
-          .from(bucket)
-          .upload(fileName, blob, { contentType: 'image/jpeg', upsert: true })
-        if (!error) {
-          const { data: urlData } = supabase.storage.from(bucket).getPublicUrl(fileName)
-          if (urlData?.publicUrl) urls.push(urlData.publicUrl)
-        }
-      } catch (e) {
-        console.error('upload error:', e)
-      }
+      const url = await uploadImage(bucket, img.base64)
+      if (url) urls.push(url)
     }
     return urls
   }

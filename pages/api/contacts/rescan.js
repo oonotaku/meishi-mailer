@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { supabaseAdmin } from '../../../lib/supabaseAdmin'
+import { toOwnStorageUrl, signOwnedUrls, pickSignedUrls } from '../../../lib/storagePaths'
 
 export const config = { api: { bodyParser: { sizeLimit: '10mb' } } }
 
@@ -17,6 +18,8 @@ export default async function handler(req, res) {
   const { contactId, image, mediaType = 'image/jpeg', card_index = 0, image_url, preview_only = false } = req.body
   if (!image) return res.status(400).json({ error: 'image required' })
   if (!preview_only && !contactId) return res.status(400).json({ error: 'contactId required' })
+  const ownImageUrl = image_url ? toOwnStorageUrl(image_url, 'cards', user.id) : null
+  if (image_url && !ownImageUrl) return res.status(400).json({ error: '画像のURLが不正です' })
 
   // preview_only モードはOCRのみ実行してDBは更新しない
   let contact = null
@@ -70,7 +73,7 @@ export default async function handler(req, res) {
 
     // Append new image_url to card_image_urls if provided
     const existingImageUrls = Array.isArray(contact.card_image_urls) ? contact.card_image_urls : []
-    const updatedImageUrls = image_url ? [...existingImageUrls, image_url] : existingImageUrls
+    const updatedImageUrls = ownImageUrl ? [...existingImageUrls, ownImageUrl] : existingImageUrls
 
     // Only update main contact fields if updating the primary card (index 0)
     const updateFields = { extracted_sns: mergedExtractedSns, cards: existingCards }
@@ -92,7 +95,13 @@ export default async function handler(req, res) {
 
     if (updateError) return res.status(500).json({ error: updateError.message })
 
-    res.json({ success: true, extracted_sns: mergedExtractedSns, cards: existingCards, updated: updateFields })
+    const signed = await signOwnedUrls(updatedImageUrls, 'cards', user.id)
+    res.json({
+      success: true,
+      extracted_sns: mergedExtractedSns,
+      cards: existingCards,
+      updated: { ...updateFields, card_signed_urls: pickSignedUrls(updatedImageUrls, 'cards', signed) },
+    })
   } catch (e) {
     console.error('[rescan] error:', e)
     res.status(500).json({ error: e.message })

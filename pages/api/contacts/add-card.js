@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../../../lib/supabaseAdmin'
+import { toOwnStorageUrl, signOwnedUrls, pickSignedUrls } from '../../../lib/storagePaths'
 import { CARD_FIELDS, cardFromContact } from '../../../lib/contactFields'
 
 export default async function handler(req, res) {
@@ -12,6 +13,8 @@ export default async function handler(req, res) {
 
   const { contact_id, card, image_url } = req.body
   if (!contact_id || !card) return res.status(400).json({ error: 'contact_id and card required' })
+  const ownImageUrl = image_url ? toOwnStorageUrl(image_url, 'cards', user.id) : null
+  if (image_url && !ownImageUrl) return res.status(400).json({ error: '画像のURLが不正です' })
 
   const { data: existing, error: fetchErr } = await supabaseAdmin
     .from('contacts')
@@ -25,8 +28,8 @@ export default async function handler(req, res) {
   // cards が空のまま追記すると、新しい名刺が主カード（cards[0]）になり元の情報が隠れるため、先に1枚目を作る
   const currentCards = existing.cards?.length ? existing.cards : [cardFromContact(existing)]
   const updatedCards = [...currentCards, card]
-  const updatedImageUrls = image_url
-    ? [...(existing.card_image_urls || []), image_url]
+  const updatedImageUrls = ownImageUrl
+    ? [...(existing.card_image_urls || []), ownImageUrl]
     : (existing.card_image_urls || [])
 
   const { error } = await supabaseAdmin
@@ -35,5 +38,11 @@ export default async function handler(req, res) {
     .eq('id', contact_id)
 
   if (error) return res.status(500).json({ error: error.message })
-  res.json({ ok: true, cards: updatedCards, card_image_urls: updatedImageUrls })
+  const signed = await signOwnedUrls(updatedImageUrls, 'cards', user.id)
+  res.json({
+    ok: true,
+    cards: updatedCards,
+    card_image_urls: updatedImageUrls,
+    card_signed_urls: pickSignedUrls(updatedImageUrls, 'cards', signed),
+  })
 }

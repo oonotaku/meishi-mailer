@@ -3,6 +3,7 @@ import Head from 'next/head'
 import { useRouter } from 'next/router'
 import { useTranslation } from 'next-i18next/pages'
 import { supabase } from '../../lib/supabase'
+import { uploadImage } from '../../lib/uploadImage'
 import { useRequireAuth } from '../../lib/useRequireAuth'
 import { SNS_CONFIG } from '../../lib/snsConfig'
 import TagSuggestions from '../../components/TagSuggestions'
@@ -710,20 +711,7 @@ export default function ContactDetail() {
       })
 
       // Upload new image to cards bucket
-      let newImageUrl = null
-      try {
-        const byteString = atob(base64)
-        const ab = new ArrayBuffer(byteString.length)
-        const ia = new Uint8Array(ab)
-        for (let i = 0; i < byteString.length; i++) ia[i] = byteString.charCodeAt(i)
-        const blob = new Blob([ab], { type: 'image/jpeg' })
-        const fileName = `${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`
-        const { error: upErr } = await supabase.storage.from('cards').upload(fileName, blob, { contentType: 'image/jpeg', upsert: true })
-        if (!upErr) {
-          const { data: urlData } = supabase.storage.from('cards').getPublicUrl(fileName)
-          newImageUrl = urlData?.publicUrl || null
-        }
-      } catch (uploadErr) { console.error('[rescan upload]', uploadErr) }
+      const newImageUrl = await uploadImage('cards', base64)
 
       const { data: { session } } = await supabase.auth.getSession()
       const r = await fetch('/api/contacts/rescan', {
@@ -761,20 +749,7 @@ export default function ContactDetail() {
       })
 
       // Upload image to cards bucket
-      let imageUrl = null
-      try {
-        const byteString = atob(base64)
-        const ab = new ArrayBuffer(byteString.length)
-        const ia = new Uint8Array(ab)
-        for (let i = 0; i < byteString.length; i++) ia[i] = byteString.charCodeAt(i)
-        const blob = new Blob([ab], { type: 'image/jpeg' })
-        const fileName = `${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`
-        const { error: upErr } = await supabase.storage.from('cards').upload(fileName, blob, { contentType: 'image/jpeg', upsert: true })
-        if (!upErr) {
-          const { data: urlData } = supabase.storage.from('cards').getPublicUrl(fileName)
-          imageUrl = urlData?.publicUrl || null
-        }
-      } catch (uploadErr) { console.error('[add-card upload]', uploadErr) }
+      const imageUrl = await uploadImage('cards', base64)
 
       // OCR (preview_only — DBは更新しない)
       const { data: { session } } = await supabase.auth.getSession()
@@ -813,6 +788,7 @@ export default function ContactDetail() {
           ...prev,
           cards: json.cards,
           card_image_urls: json.card_image_urls,
+          card_signed_urls: json.card_signed_urls,
         }))
         setPendingAddCard(null)
         setAddCardChoice(null)
@@ -1076,12 +1052,8 @@ export default function ContactDetail() {
     autosizeTextarea(fsBodyRef.current)
   }, [emailBody, emailStep, showCcBcc, emailFullscreen, fsEditMode])
 
-  const cardImages = (c) => {
-    if (c?.card_signed_urls?.length) return c.card_signed_urls
-    if (c?.card_image_urls?.length) return c.card_image_urls
-    if (c?.card_image_url) return [c.card_image_url]
-    return []
-  }
+  // cards は非公開バケットなので、表示できるのは API が返す署名URLだけ
+  const cardImages = (c) => c?.card_signed_urls || []
 
   const isOwner = user?.id === contact?.owner_id
   const liveSns = meishiProfile?.extracted_sns

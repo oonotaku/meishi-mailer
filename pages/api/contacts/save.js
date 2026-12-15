@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../../../lib/supabaseAdmin'
+import { toOwnStorageUrls } from '../../../lib/storagePaths'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end()
@@ -16,6 +17,9 @@ export default async function handler(req, res) {
     extracted_sns, cards, koryu_user_id, tags,
   } = req.body
 
+  const ownImageUrls = toOwnStorageUrls(card_image_urls || [], 'cards', user.id)
+  if (!ownImageUrls) return res.status(400).json({ error: '画像のURLが不正です' })
+
   const { data, error } = await supabaseAdmin
     .from('contacts')
     .insert({
@@ -27,7 +31,7 @@ export default async function handler(req, res) {
       email: email || null,
       phone: phone || null,
       website: website || null,
-      card_image_urls: card_image_urls || [],
+      card_image_urls: ownImageUrls,
       subject: subject || null,
       body: body || null,
       mail_sent_at: mail_sent_at || null,
