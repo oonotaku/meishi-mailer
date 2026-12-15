@@ -22,7 +22,20 @@ No test framework is configured.
 
 ### Data access pattern
 
-**All database writes and cross-user reads go through API routes using `supabaseAdmin` (service role key).** The anon supabase client (`lib/supabase.js`) is used only for auth state management (`supabase.auth.getSession()`, `supabase.auth.onAuthStateChange()`). Direct `supabase.from(...)` queries from the client are avoided due to RLS complexity on `user_organizations`.
+**All database writes and cross-user reads go through API routes using `supabaseAdmin` (service role key).** The anon supabase client (`lib/supabase.js`) is used only for auth state management (`supabase.auth.getSession()`, `supabase.auth.onAuthStateChange()`). ブラウザからの `supabase.from(...)` は使えない（`anon` / `authenticated` のテーブル権限は revoke 済み）。ブラウザから直接触るのは Auth と、`lib/uploadImage.js` による Storage へのアップロードだけ。
+
+**新しいテーブルを作ったら、必ず同じマイグレーションで次を実行する:**
+
+```sql
+alter table public.<table> enable row level security;
+revoke all on table public.<table> from anon, authenticated;
+```
+
+### セキュリティ上のルール
+
+- **URL**: ユーザー入力由来のURLを `href` / `window.open` に渡すときは必ず `lib/safeUrl.js` の `safeUrl()` を通す（http / https / mailto / tel 以外は `null`、スキーマなしは `https://` を補う）。保存時は、URL必須の項目は `safeUrl()` が `null` なら 400、IDも許す項目（SNSなど）は `isUnsafeUrl()` が真なら 400。
+- **非公開画像（`cards` / `encounters`）**: アップロードは `uploadImage(bucket, base64)`（`{user_id}/` に保存）。クライアントから受け取った画像URLは `lib/storagePaths.js` の `toOwnStorageUrl(s)()` で自分のフォルダのものか検証してから保存する。表示用の署名URLは `signOwnedUrls()` → `pickSignedUrls()` で作る。**`createSignedUrls` をクライアント由来のパスに直接使わない。** 旧形式（バケット直下）のパスは、所有者のレコードに載っている場合だけ署名される。
+- **ヘッダー / CSP**: `next.config.js` の `headers()` で設定。CSP は Report-Only。外部ドメインを新しく使うときは CSP にも追加する（Service Worker が画像・フォントも fetch するため `connect-src` にも必要）。インラインスクリプトは `lib/gaSnippet.js` の GA だけをハッシュで許可している。`/p/*` は設定画面のプレビュー iframe 用に `X-Frame-Options: SAMEORIGIN`、他は `DENY`。
 
 ### Pages (`pages/`)
 
@@ -48,12 +61,12 @@ No test framework is configured.
 - `GET /api/auth/gmail/callback` — Gmail OAuth2 callback。cookie と `state` の一致を確認（連携を開始したブラウザ以外を拒否。OAuth CSRF 対策なので外さないこと）→ `oauth_states` から `delete ... returning` で1回限りで取り出し、期限を確認 → 認可コードをトークンに交換 → userinfo でGmailアドレスを取得 → 取り出した `user_id` の `profiles` に `gmail_refresh_token` + `gmail_email` + `sender_email` + `smtp_provider='gmail'` を保存。成功・エラーともに `/auth/gmail-done?status=...` にリダイレクト。callback のドメイン（`NEXT_PUBLIC_BASE_URL`、Google Console に登録したURI）がアプリのドメイン（`NEXT_PUBLIC_SITE_URL`）と異なると cookie が届かないため、cookie がない場合は1回だけ `fwd=1` を付けて `NEXT_PUBLIC_SITE_URL` 側の callback に転送する。
 
 **Contacts**
-- `POST /api/contacts/save` — saves contact; looks up `profiles.current_organization_id` server-side to set `organization_id`. insert成功後、`encounters` テーブルに初回交流を自動挿入。`koryu_user_id` を受け取りinsert時に含める。
+- `POST /api/contacts/save` — saves contact; looks up `profiles.current_organization_id` server-side to set `organization_id`. insert成功後、`encounters` テーブルに初回交流を自動挿入。`koryu_user_id` を受け取りinsert時に含める。 `card_image_urls` は自分の `cards` パス（`{user_id}/...`）以外なら 400。
 - `GET /api/contacts/list` — returns own contacts (all visibility) + team-shared contacts from all orgs the user belongs to. Includes `organization_name` field on each contact.
 - `POST /api/contacts/update-visibility` — toggles `private`/`team` on a contact (owner only)
-- `POST /api/contacts/rescan` — 名刺画像（base64）をOCRして既存contactを更新。`card_index`（更新対象カード番号、default 0）、`image_url`（Storage URL、card_image_urlsに追記）、`preview_only`（OCRのみ・DB更新なし、add-card確認フローで使用）をサポート。`card_index=0` 時のみ主フィールド（name/company/email等）を更新。`extracted_sns` はマージ（既存SNSを消さない）。
+- `POST /api/contacts/rescan` — 名刺画像（base64）をOCRして既存contactを更新。`card_index`（更新対象カード番号、default 0）、`image_url`（Storage URL、card_image_urlsに追記）、`preview_only`（OCRのみ・DB更新なし、add-card確認フローで使用）をサポート。`card_index=0` 時のみ主フィールド（name/company/email等）を更新。`extracted_sns` はマージ（既存SNSを消さない）。 `image_url` は自分の `cards` パス以外なら 400。
 - `POST /api/contacts/update` — コンタクトの手動編集。body: `{ contact_id, card_index, card_fields?, personal_memo?, extra? }`。owner_idチェックあり。許可フィールド（`lib/contactFields.js` の `CARD_FIELDS`/`EXTRA_FIELDS`）以外は無視、空文字は null。`card_fields` は `cards[card_index]` にマージし、`card_index=0` ならトップレベルも同期（`cards` が空ならトップレベルの値から1枚目を生成）。`extra` は既存値にマージ（空にしたキーは削除）。メール変更時はプロフィール検索し、Koryuユーザーなら `koryu_user_id` を fillEmpty。`{ success, updated }` を返す。
-- `POST /api/contacts/add-card` — 新しい名刺データを `contacts.cards` 配列に追記し、`image_url` を `card_image_urls` に追記する。既存Contactに複数社の名刺を紐付けるためのAPI。
+- `POST /api/contacts/add-card` — 新しい名刺データを `contacts.cards` 配列に追記し、`image_url` を `card_image_urls` に追記する。既存Contactに複数社の名刺を紐付けるためのAPI。 `image_url` は自分の `cards` パス以外なら 400。
 - `POST /api/contacts/update-connected-sns` — `contacts.connected_sns` JSONB を PATCH 更新。「✓ 繋がった」ボタンから呼び出し。
 - `POST /api/contacts/merge` — 2つのcontactを1つにマージ。keep_id側を残し、merge_id側のcards/card_image_urls/encounters/SNSを統合して削除。トップレベルフィールドはfillEmpty（keep側がnull/空の場合のみmerge側の値を使う）。`koryu_user_id` も fillEmpty で保持。`personal_memo` は両方にあれば連結、`extra` はkeep側優先でマージ。owner_idチェックあり。
 - `POST /api/contacts/delete` — contactを削除。encountersはCASCADE DELETEで自動消去。owner_idチェックあり。
@@ -63,11 +76,12 @@ No test framework is configured.
 
 **Encounters**
 - `POST /api/encounters/save` — encounter 1件保存。`contact_id` の `owner_id === user.id` を確認してからinsert。
-- `GET /api/encounters/list` — `contact_id` で encounter一覧取得（`met_at` 降順）。owner または チームメンバー（`visibility='team'`）のみアクセス可。
+- `GET /api/encounters/list` — `contact_id` で encounter一覧取得（`met_at` 降順）。owner のみアクセス可。写真は `photo_signed_urls`（署名URL・1時間有効）で返す。
+- `POST /api/encounters/update-photos` — encounter に写真を紐付け。`photo_urls` は自分の `encounters` パス以外なら 400。
 
 **Core**
 - `POST /api/analyze` — Claude Vision OCR + email generation (two sequential Claude calls). Requires Bearer token. Checks plan limits (Free: 10/mo, Pro: 100/mo), resets `scan_count_month` if new month, increments on success (重複時も increment). OCR後にメアドが抽出できた場合、`owner_id=user.id` の contacts を `.ilike()` で検索し、ヒットすれば `duplicates` 配列をレスポンスに含める。`duplicates` がある場合、クライアントはメール生成結果を捨てて DUPLICATE ステップへ遷移する。**meishi-mailerユーザー検出**: OCR抽出メールアドレスで `profiles` テーブルを検索し、自分以外のユーザーがヒットすれば `meishi_user: { user_id, name, avatar_url, profile_url }` をレスポンスに含める。クライアントはCONFIRM画面にバッジを表示。
-- `POST /api/send` — requires Bearer token. Fetches provider config from profile. Delegates to `lib/sendEmail.js` for actual sending. Returns 400 with setup instructions if not configured. `contact_id` が含まれる場合、送信成功後に `encounters` テーブルへ自動insert（`event_name='メール送信'`、`memo=件名`）。`cc`/`bcc` に配列でメールアドレスを渡すと CC/BCC 送信に対応。**メール署名にQRコードなし**（quishing対策・迷惑メールフォルダ回避）—テキストリンク（プロフィールURL）のみ。署名URLは `buildProfileUrl` で生成（Proかつ `username` 設定済みなら `/p/{username}`、それ以外は `/p/{userId}`）。
+- `POST /api/send` — requires Bearer token. Fetches provider config from profile. Delegates to `lib/sendEmail.js` for actual sending. Returns 400 with setup instructions if not configured. `contact_id` が含まれる場合、送信成功後に `encounters` テーブルへ自動insert（`event_name='メール送信'`、`memo=件名`）。`cc`/`bcc` に配列でメールアドレスを渡すと CC/BCC 送信に対応。**メール署名にQRコードなし**（quishing対策・迷惑メールフォルダ回避）—テキストリンク（プロフィールURL）のみ。署名URLは `buildProfileUrl` で生成（Proかつ `username` 設定済みなら `/p/{username}`、それ以外は `/p/{userId}`）。 `to` は1件のみ、`cc`/`bcc` と合わせて最大20件。形式不正・改行入りは 400。encounter の記録は `contact_id` の `owner_id` が本人の場合だけ（違っても送信は成功扱い）。
 
 **Billing**
 - `POST /api/billing/create-checkout-session` — creates Stripe Checkout session for Pro plan. Reuses existing `stripe_customer_id` if present. `success_url`/`cancel_url` built from request headers.
@@ -92,13 +106,13 @@ No test framework is configured.
 - `GET /api/profile/affiliations` — returns `profile_affiliations` (including phone/website/contact_email/show_* fields) ordered by `order_index` ASC
 - `POST /api/profile/affiliations` — replaces all affiliations (delete-all + insert); max 5 rows, skips entries with empty `company_name`. phone/website/contact_email/show_* を含む
 - `POST /api/profile/update-contact` — 旧: profiles テーブルの連絡先を更新。現在は affiliations 経由のため実質未使用
-- `GET /api/profile/blocks` — `profile_blocks` を `?userId` で取得（認証不要）。`order_index` 昇順
-- `POST /api/profile/blocks` — Bearer auth。`profile_blocks` を delete-all + insert でバッチ更新。`{ blocks: [{ type, size, content, order_index }] }`
+- `GET /api/profile/blocks` — `profile_blocks` を `?userId` で取得（認証不要）。`order_index` 昇順。affiliation ブロックの連絡先（phone / contact_email / website）は除いて返す
+- `POST /api/profile/blocks` — Bearer auth。`profile_blocks` を delete-all + insert でバッチ更新。`{ blocks: [{ type, size, content, order_index }] }` 入力は `lib/profileBlocks.js` の `validateBlocks` で検証（種類・サイズ・最大50件・content 10KB・URL）。**ブロックの種類を増やすときは `BLOCK_TYPES` にも追加する**
 - `POST /api/profile/upload-block-image` — Bearer auth。base64画像を `avatars` バケットに `{userId}/block_{timestamp}.jpg` としてアップロード。公開URLを返す
 - `POST /api/profile/update-theme` — Bearer auth。`profiles.profile_theme` を更新（楽観的更新用）
 - `POST /api/profile/update-bg-image` — Bearer auth。base64画像を `avatars/{userId}/profile_bg.jpg` にアップロードし `profiles.profile_bg_image_url` を更新。`null` を受け取った場合はファイル削除 + `profile_bg_image_url` を null に更新。Proユーザーの公開プロフィールページ背景画像設定に使用。
 - `GET /api/profile/public` — 認証不要。`?userId=`（UUID または `username`）でプロフィールを取得。name/bio/avatar_url/company/title/email（show_email時）/phone（show_phone時）/profile_theme/blocks/extracted_sns（sns_* フィールドを `sns_` プレフィックス除去した形式）を返す。QRスキャンによるコンタクト追加フローで使用。
-- `GET /api/profile/find-by-email` — 認証不要。`?email=` でprofilesテーブルを検索しmeishi-mailerユーザー判定。username（Proのみ、それ以外は null）/profile_url/name/avatar_url/bio/profile_theme/extracted_sns/blocks/company/title/email/phone/website（affiliations経由・show_*フラグ尊重）を返す。contacts/[id].js がコンタクト詳細表示時にライブデータ取得に使用。
+- `GET /api/profile/find-by-email` — Bearer auth。`?email=`（小文字化して完全一致）でprofilesテーブルを検索しmeishi-mailerユーザー判定。username（Proのみ、それ以外は null）/profile_url/name/avatar_url/bio/profile_theme/extracted_sns/blocks/company/title/email/phone/website（affiliations経由・show_*フラグ尊重）を返す。contacts/[id].js がコンタクト詳細表示時にライブデータ取得に使用。
 
 ### AI model usage
 
@@ -149,7 +163,7 @@ Email generation language follows the UI locale (`Accept-Language` header from c
 - `contacts/save` 実行時に初回交流として自動挿入される
 - 重複名刺撮影時にDUPLICATE画面から「この交流を記録する」で追記可能
 - メール送信時（`/api/send` に `contact_id` を渡した場合）に `event_name='メール送信'`、`memo=件名` で自動挿入される
-- `photo_urls`: 交流時の写真URLの配列（Supabase Storage `encounters` バケット）
+- `photo_urls`: 交流時の写真URLの配列（非公開の `encounters` バケット。表示は `/api/encounters/list` の `photo_signed_urls` を使う）
 - `contacts/[id].js` の交流履歴セクションで `met_at` 降順表示。`event_name === 'メール送信'` のencounterは✉アイコン付きで特別表示
 
 **`oauth_states`** — `state (PK), user_id (FK → auth.users.id, CASCADE DELETE), expires_at, created_at`
@@ -186,9 +200,9 @@ Email generation language follows the UI locale (`Accept-Language` header from c
 - `p/[userId].js` が `order_index ASC` で全件取得してベントーグリッドに表示
 
 Supabase Storage:
-- `cards` バケット — 公開バケット。名刺画像を保存
+- `cards` バケット — **非公開**。名刺画像を `{user_id}/{timestamp}-{random}.jpg` で保存（2026-12 より前の画像はバケット直下）。DBには公開URL形式で保存するが、表示は署名URLのみ。INSERT ポリシー: 自分のフォルダのみ
 - `avatars` バケット — 公開バケット。顔写真を `{userId}/avatar.jpg`、ブロック画像を `{userId}/block_{timestamp}.jpg` で保存
-- `encounters` バケット — 公開バケット。出会い写真を保存。RLSポリシー: authenticated INSERT + public SELECT
+- `encounters` バケット — **非公開**。交流写真。パス・表示・ポリシーは `cards` と同じ方式
 
 #### Key invariants
 - `contacts.owner_id` is always the auth user's UUID — never `user_id`
