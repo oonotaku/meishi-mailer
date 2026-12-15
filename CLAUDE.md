@@ -144,7 +144,7 @@ Email generation language follows the UI locale (`Accept-Language` header from c
 - `koryu_user_id`: Koryuユーザーと紐付けるための外部キー。名刺スキャン時に `meishi_user` が検出された場合、またはQRスキャン時に自動セット。email変更があっても同一人物として追跡できる。nullable。
 
 **`encounters`** — `id, contact_id (FK → contacts.id, CASCADE DELETE), met_at, event_name, location, memo, temperature (hot|normal|watch), photo_urls (text[]), created_at`
-- RLS無効（supabaseAdmin経由のみアクセス）
+- RLS有効・ポリシーなし（service role のみアクセス）
 - `contacts/save` 実行時に初回交流として自動挿入される
 - 重複名刺撮影時にDUPLICATE画面から「この交流を記録する」で追記可能
 - メール送信時（`/api/send` に `contact_id` を渡した場合）に `event_name='メール送信'`、`memo=件名` で自動挿入される
@@ -152,14 +152,14 @@ Email generation language follows the UI locale (`Accept-Language` header from c
 - `contacts/[id].js` の交流履歴セクションで `met_at` 降順表示。`event_name === 'メール送信'` のencounterは✉アイコン付きで特別表示
 
 **`profile_affiliations`** — `id, user_id (FK → profiles.id), company_name, title, order_index, phone, website, contact_email, show_phone (DEFAULT false), show_website (DEFAULT true), show_email (DEFAULT false), created_at`
-- RLS無効（supabaseAdmin経由のみアクセス）
+- RLS有効・ポリシーなし（service role のみアクセス）
 - `order_index` で表示順管理（最大5件）
 - `/api/profile/affiliations` POST は delete-all + insert のバッチ更新。保存完了後に `profile_blocks` の affiliation ブロックを全削除→再insertで自動同期（`show_*` フラグを反映した contact 情報付き、`order_index: 100 + i`）
 - `send.js` がメール署名の所属として `order_index ASC` の先頭1件を参照
 - 公開プロフィール（`p/[userId].js`）は `profile_blocks` 経由で表示（affiliations テーブルは直接参照しない）
 
 **`profile_blocks`** — `id, user_id (FK → profiles.id), type, size, content (jsonb), order_index, created_at`
-- RLS無効（supabaseAdmin経由のみアクセス）
+- RLS有効・ポリシーなし（service role のみアクセス）
 - `type`: `'photo'` | `'text'` | `'link'` | `'sns'` | `'profile_card'` | `'affiliation'`
 - `size`: `'XS'`（所属ブロックのみ・約80px）| `'S'`（1列・高さ固定120px）| `'M'`（1列・縦長180px+）| `'L'`（全幅）| `'XL'`（1列・縦長300px）
 - **ブロックサイズ別アダプティブレイアウト**（`p/[userId].js` で自動適用）:
