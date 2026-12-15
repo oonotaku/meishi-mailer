@@ -13,7 +13,13 @@ export default async function handler(req, res) {
       .order('order_index')
 
     if (error) return res.status(500).json({ error: error.message })
-    return res.json({ blocks: data || [] })
+    // 認証なしで読めるため、所属ブロックの連絡先は返さない（非表示に切り替える前の値が残っていることがある）
+    const blocks = (data || []).map(b => {
+      if (b.type !== 'affiliation') return b
+      const { phone, contact_email, website, ...content } = b.content || {}
+      return { ...b, content }
+    })
+    return res.json({ blocks })
   }
 
   if (req.method === 'POST') {

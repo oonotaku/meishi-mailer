@@ -999,8 +999,15 @@ export async function getServerSideProps({ params, query }) {
 
   return { props: {
     profile,
-    blocks: showAsPro ? (blocksRes.data || []) : [],
-    affiliations: affiliationsRes.data || [],
+    // props は HTML にそのまま埋め込まれるため、画面に出さないものは渡さない
+    // （所属ブロックは表示に使わず、非表示に切り替える前の連絡先が残っていることがある）
+    blocks: showAsPro ? (blocksRes.data || []).filter(b => b.type !== 'affiliation') : [],
+    affiliations: (affiliationsRes.data || []).map(a => ({
+      ...a,
+      phone: a.show_phone ? a.phone : null,
+      contact_email: a.show_email ? a.contact_email : null,
+      website: a.show_website ? a.website : null,
+    })),
     showAsPro,
     activeSns,
   } }

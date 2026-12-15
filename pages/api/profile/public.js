@@ -63,7 +63,8 @@ export default async function handler(req, res) {
     phone: aff?.show_phone ? aff.phone : null,
     profile_url: buildProfileUrl({ userId: profile.id, username: profile.username, plan: profile.plan }),
     profile_theme: profile.profile_theme || 'dark',
-    blocks: blocksRes.data || [],
+    // 所属ブロックには非表示に切り替える前の連絡先が残っていることがあるため返さない
+    blocks: (blocksRes.data || []).filter(b => b.type !== 'affiliation'),
     extracted_sns,
   })
 }

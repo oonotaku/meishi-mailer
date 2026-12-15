@@ -52,7 +52,8 @@ export default async function handler(req, res) {
     bio: data.bio,
     profile_theme: data.profile_theme || 'dark',
     extracted_sns,
-    blocks: blocksRes.data || [],
+    // 所属ブロックには非表示に切り替える前の連絡先が残っていることがあるため返さない
+    blocks: (blocksRes.data || []).filter(b => b.type !== 'affiliation'),
     profile_url: buildProfileUrl({ userId: data.id, username: data.username, plan: data.plan }),
     company: aff?.company_name || '',
     title: aff?.title || '',
