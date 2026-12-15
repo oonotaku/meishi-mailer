@@ -2265,9 +2265,9 @@ export default function ContactDetail() {
                         </span>
                       )}
                       {enc.memo && <div className="enc-memo">{linkifyMemo(enc.memo)}</div>}
-                      {enc.photo_urls?.length > 0 && (
+                      {enc.photo_signed_urls?.length > 0 && (
                         <div className="enc-photos">
-                          {enc.photo_urls.map((url, pi) => (
+                          {enc.photo_signed_urls.map((url, pi) => (
                             <img key={pi} src={url} className="enc-photo" alt=""
                               onClick={() => setExpandedImg(url)} />
                           ))}

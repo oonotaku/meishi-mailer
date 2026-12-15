@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../../../lib/supabaseAdmin'
+import { toOwnStorageUrls } from '../../../lib/storagePaths'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end()
@@ -12,6 +13,9 @@ export default async function handler(req, res) {
   const { encounter_id, photo_urls } = req.body
   if (!encounter_id || !photo_urls?.length) return res.status(400).json({ error: 'encounter_id and photo_urls required' })
 
+  const ownPhotoUrls = toOwnStorageUrls(photo_urls, 'encounters', user.id)
+  if (!ownPhotoUrls) return res.status(400).json({ error: '画像のURLが不正です' })
+
   const { data: enc } = await supabaseAdmin
     .from('encounters')
     .select('contact_id, contacts(owner_id)')
@@ -22,7 +26,7 @@ export default async function handler(req, res) {
 
   const { error } = await supabaseAdmin
     .from('encounters')
-    .update({ photo_urls })
+    .update({ photo_urls: ownPhotoUrls })
     .eq('id', encounter_id)
 
   if (error) return res.status(500).json({ error: error.message })

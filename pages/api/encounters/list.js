@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../../../lib/supabaseAdmin'
+import { signOwnedUrls, pickSignedUrls } from '../../../lib/storagePaths'
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).end()
@@ -28,5 +29,11 @@ export default async function handler(req, res) {
     .order('met_at', { ascending: false, nullsFirst: false })
 
   if (error) return res.status(500).json({ error: error.message })
-  res.json({ data: data || [] })
+
+  // encounters は非公開バケットなので、写真は署名URLで返す
+  const encounters = data || []
+  const signed = await signOwnedUrls(encounters.flatMap(e => e.photo_urls || []), 'encounters', user.id)
+  res.json({
+    data: encounters.map(e => ({ ...e, photo_signed_urls: pickSignedUrls(e.photo_urls, 'encounters', signed) })),
+  })
 }
